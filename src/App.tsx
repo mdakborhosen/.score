@@ -1068,6 +1068,42 @@ const createNewMatch = (name: string): MatchState => {
   };
 };
 
+const toFiniteNumber = (val: unknown, fallback = 0): number => {
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const normalizeMatchState = (raw: Partial<MatchState> | null | undefined): MatchState => {
+  const m = (raw || {}) as Partial<MatchState>;
+  const base = createNewMatch(m.name || (m.team1 && m.team2 ? `${m.team1} vs ${m.team2}` : 'Match 1'));
+  const team1 = m.team1 ?? base.team1;
+  const team2 = m.team2 ?? base.team2;
+  return {
+    ...base,
+    ...m,
+    id: m.id || base.id,
+    name: m.name || `${team1} vs ${team2}`,
+    team1,
+    team2,
+    teams: Array.isArray(m.teams) && m.teams.length > 0 ? m.teams : [team1, team2],
+    battingTeam: m.battingTeam ?? team1,
+    bowlingTeam: m.bowlingTeam ?? team2,
+    score: toFiniteNumber(m.score, 0),
+    wickets: toFiniteNumber(m.wickets, 0),
+    balls: toFiniteNumber(m.balls, 0),
+    maxOvers: toFiniteNumber(m.maxOvers, m.sport === 'football' ? 0 : 20),
+    maxWickets: toFiniteNumber(m.maxWickets, 10),
+    targetMilestones: Array.isArray(m.targetMilestones) ? m.targetMilestones : [],
+    history: Array.isArray(m.history) ? m.history : [],
+    playerList1: Array.isArray(m.playerList1) ? m.playerList1 : [],
+    playerList2: Array.isArray(m.playerList2) ? m.playerList2 : [],
+    battingStats: Array.isArray(m.battingStats) ? m.battingStats : [],
+    activeBatsman1Idx: toFiniteNumber(m.activeBatsman1Idx, 0),
+    activeBatsman2Idx: toFiniteNumber(m.activeBatsman2Idx, 1),
+    onStrikeIdx: toFiniteNumber(m.onStrikeIdx, 0) === 1 ? 1 : 0,
+  };
+};
+
 const getMatchSourceHref = (m: MatchState, fallbackUrl?: string): string => {
   const rawCandidate = (m.liveMatchUrl || fallbackUrl || '').trim();
   const unwrapped = unwrapRedirectUrl(rawCandidate) || rawCandidate;
@@ -2617,7 +2653,7 @@ export default function App() {
                 ...(m.secondInningsOverScores || {})
               } : {};
 
-              return {
+              return normalizeMatchState({
                 ...m,
                 liveMatchUrl: unwrapRedirectUrl(m.liveMatchUrl) || m.liveMatchUrl,
                 target: cleanTarget,
@@ -2628,8 +2664,8 @@ export default function App() {
                 liveSyncInterval: safeInterval,
                 targetMilestones: milestones,
                 id: m.id || Date.now().toString() + Math.random(),
-                name: m.name || `${m.team1} vs ${m.team2}`
-              };
+                name: m.name || `${m.team1 || 'Team 1'} vs ${m.team2 || 'Team 2'}`
+              });
             });
 
           const seenInitIds = new Set<string>();
@@ -5330,8 +5366,9 @@ export default function App() {
     const raw =
       selectedMatch ||
       (displayableMatches.length > 0 ? displayableMatches[0] : (matches[0] || createNewMatch("Match 1")));
-    if (Array.isArray(raw.history)) return raw;
-    return { ...raw, history: [] };
+    const needsScoreFix = !Number.isFinite(raw.score) || !Number.isFinite(raw.wickets) || !Number.isFinite(raw.balls) || !Array.isArray(raw.history);
+    if (!needsScoreFix) return raw;
+    return normalizeMatchState(raw);
   }, [matches, displayableMatches, currentMatchId]);
 
   // Keep currentMatchId valid if matches change or match is deleted
@@ -8173,11 +8210,12 @@ export default function App() {
 
   const handleRestoreState = useCallback((restored: CricketAppStateBackup) => {
     if (Array.isArray(restored.matches) && restored.matches.length > 0) {
-      setMatches(restored.matches);
+      const normalizedRestored = restored.matches.map((m: any) => normalizeMatchState(m));
+      setMatches(normalizedRestored);
       try {
-        localStorage.setItem(STORAGE_KEY_MATCHES, JSON.stringify(restored.matches));
+        localStorage.setItem(STORAGE_KEY_MATCHES, JSON.stringify(normalizedRestored));
       } catch {}
-      const nextCurrentId = restored.currentMatchId || restored.matches[0].id;
+      const nextCurrentId = restored.currentMatchId || normalizedRestored[0].id;
       setCurrentMatchId(nextCurrentId);
       try {
         localStorage.setItem(STORAGE_KEY_CURRENT_ID, nextCurrentId);
@@ -9425,11 +9463,11 @@ export default function App() {
   const [editingMilestoneObj, setEditingMilestoneObj] = useState<{ milestone: TargetMilestone, index: number } | null>(null);
   const [tempEditMilestone, setTempEditMilestone] = useState<{ runs: number, over: number, condition: 'more' | 'lessOrEqual', entries: Array<{ odd: any, stake: any }> }>({ runs: 0, over: 0, condition: 'more', entries: [{ odd: 1.8, stake: 100 }] });
 
-  const [scoreInput, setScoreInput] = useState(match.score.toString());
-  const [wicketsInput, setWicketsInput] = useState(match.wickets.toString());
-  const ballsPerOver = match.format === '100' ? 5 : 6;
-  const [overInput, setOverInput] = useState(Math.floor(match.balls / ballsPerOver).toString());
-  const [ballInput, setBallInput] = useState((match.balls % ballsPerOver).toString());
+  const [scoreInput, setScoreInput] = useState(String(match?.score ?? 0));
+  const [wicketsInput, setWicketsInput] = useState(String(match?.wickets ?? 0));
+  const ballsPerOver = match?.format === '100' ? 5 : 6;
+  const [overInput, setOverInput] = useState(String(Math.floor(toFiniteNumber(match?.balls, 0) / ballsPerOver)));
+  const [ballInput, setBallInput] = useState(String(toFiniteNumber(match?.balls, 0) % ballsPerOver));
 
   // Auto Ball Simulation (0, 1, 2, 3, 4, 5, 6, W, WD, NB, LEG BYE, BYE) state
   const [isAutoSimulating, setIsAutoSimulating] = useState(false);
@@ -9538,13 +9576,14 @@ export default function App() {
 
   useEffect(() => {
     if (!isEditingScoreWicketDirect && !isEditingScore && !isEditingWickets) {
-      setScoreInput(match.score.toString());
-      setWicketsInput(match.wickets.toString());
+      setScoreInput(String(match?.score ?? 0));
+      setWicketsInput(String(match?.wickets ?? 0));
     }
     if (!isEditingOversDirect) {
-      const bpo = match.format === '100' ? 5 : 6;
-      setOverInput(Math.floor(match.balls / bpo).toString());
-      setBallInput((match.balls % bpo).toString());
+      const bpo = match?.format === '100' ? 5 : 6;
+      const safeBalls = toFiniteNumber(match?.balls, 0);
+      setOverInput(String(Math.floor(safeBalls / bpo)));
+      setBallInput(String(safeBalls % bpo));
     }
   }, [match.id, match.score, match.wickets, match.balls, match.format, isEditingScoreWicketDirect, isEditingScore, isEditingWickets, isEditingOversDirect]);
 
@@ -9813,7 +9852,7 @@ export default function App() {
       mDiff = mRemaining - mBallsLeft;
       mSixes = Math.floor(Math.max(0, mRemaining) / 6);
       mDotBalls = Math.max(0, mBallsLeft - mSixes);
-      displayOver = milestone.over.toString();
+      displayOver = String(milestone?.over ?? 0);
     }
     
     const mDiffStr = mDiff > 0 ? `+${mDiff}` : `${mDiff}`;
@@ -9917,7 +9956,7 @@ export default function App() {
                 onClick={() => {
                   setEditingMilestoneId(milestoneKey);
                   setEditingMilestoneField('runs');
-                  setMilestoneInput(milestone.runs.toString());
+                  setMilestoneInput(String(milestone?.runs ?? 0));
                 }}
               >
                 {editingMilestoneId === milestoneKey && editingMilestoneField === 'runs' ? (
@@ -9944,7 +9983,7 @@ export default function App() {
                 onClick={() => {
                   setEditingMilestoneId(milestoneKey);
                   setEditingMilestoneField('over');
-                  setMilestoneInput(milestone.over.toString());
+                  setMilestoneInput(String(milestone?.over ?? 0));
                 }}
               >
                 {editingMilestoneId === milestoneKey && editingMilestoneField === 'over' ? (
@@ -9981,7 +10020,7 @@ export default function App() {
                            setEditingMilestoneId(milestoneKey);
                            setEditingMilestoneField('odd');
                            setEditingEntryIdx(i);
-                           setMilestoneInput(entry.odd.toString());
+                           setMilestoneInput(String(entry?.odd ?? 0));
                          }}>
                       {editingMilestoneId === milestoneKey && editingMilestoneField === 'odd' && editingEntryIdx === i ? (
                         <input 
@@ -10010,7 +10049,7 @@ export default function App() {
                            setEditingMilestoneId(milestoneKey);
                            setEditingMilestoneField('stake');
                            setEditingEntryIdx(i);
-                           setMilestoneInput(entry.stake.toString());
+                           setMilestoneInput(String(entry?.stake ?? 0));
                          }}>
                       {editingMilestoneId === milestoneKey && editingMilestoneField === 'stake' && editingEntryIdx === i ? (
                         <input 
@@ -10274,10 +10313,10 @@ export default function App() {
   
   useEffect(() => {
     if (!isEditingTarget && activeTarget !== null) {
-      setDashboardTargetInput(activeTarget.toString());
+      setDashboardTargetInput(String(activeTarget ?? 0));
     }
     if (!isEditingTargetOver && activeTargetMilestone) {
-      setDashboardTargetOverInput(activeTargetMilestone.over.toString());
+      setDashboardTargetOverInput(String(activeTargetMilestone?.over ?? 0));
     }
   }, [activeTarget, activeTargetMilestone, isEditingTarget, isEditingTargetOver]);
 
@@ -11550,16 +11589,17 @@ export default function App() {
         ? match.targetMilestones[0].over
         : match.maxOvers;
 
-      url.searchParams.set("i1s", firstInningsScore.toString());
-      url.searchParams.set("i1o", targetOvers.toString());
+      url.searchParams.set("i1s", String(firstInningsScore ?? 0));
+      url.searchParams.set("i1o", String(targetOvers ?? 20));
       
       // If it's the second innings (target is set), prefill 2nd innings progress
       if (match.targetMilestones && match.targetMilestones.length > 0 && match.targetMilestones[0].runs > 0) {
-        url.searchParams.set("i2s", match.score.toString());
-        const overs = Math.floor(match.balls / ballsPerOver);
-        const balls = match.balls % ballsPerOver;
+        url.searchParams.set("i2s", String(match?.score ?? 0));
+        const safeBalls = toFiniteNumber(match?.balls, 0);
+        const overs = Math.floor(safeBalls / ballsPerOver);
+        const balls = safeBalls % ballsPerOver;
         url.searchParams.set("i2o", `${overs}.${balls}`);
-        url.searchParams.set("i2w", match.wickets.toString());
+        url.searchParams.set("i2w", String(match?.wickets ?? 0));
       }
       
       return url.toString();
@@ -14794,8 +14834,8 @@ export default function App() {
                                         e.stopPropagation();
                                         setIsEditingScoreWicketDirect(true);
                                         setIsMilestoneRotationPaused(true);
-                                        setScoreInput(m.score.toString());
-                                        setWicketsInput(m.wickets.toString());
+                                        setScoreInput(String(m?.score ?? 0));
+                                        setWicketsInput(String(m?.wickets ?? 0));
                                       }
                                     }}
                                     className={cn(
@@ -14804,7 +14844,7 @@ export default function App() {
                                     )}
                                     title={isCardActive ? (lang === 'bn' ? 'স্কোর পরিবর্তন' : 'Edit score') : undefined}
                                   >
-                                    {isUpc ? `${t2} (yet to bat)` : `${batting}:- ${m.score}/${m.wickets}`}
+                                    {isUpc ? `${t2} (yet to bat)` : `${batting}:- ${m?.score ?? 0}/${m?.wickets ?? 0}`}
                                   </span>
 
                                   {/* Overs (clickable if active) */}
@@ -14814,8 +14854,9 @@ export default function App() {
                                         e.stopPropagation();
                                         setIsMilestoneRotationPaused(true);
                                         setEditingOversLocation('dashboard');
-                                        setOverInput(Math.floor(m.balls / mBallsPerOver).toString());
-                                        setBallInput((m.balls % mBallsPerOver).toString());
+                                        const safeBalls = toFiniteNumber(m?.balls, 0);
+                                        setOverInput(String(Math.floor(safeBalls / mBallsPerOver)));
+                                        setBallInput(String(safeBalls % mBallsPerOver));
                                       }
                                     }}
                                     className={cn(
@@ -18388,7 +18429,7 @@ export default function App() {
                                       if (!isEditingTarget) {
                                         setIsEditingTarget(true);
                                         if (activeTargetMilestone) {
-                                          setDashboardTargetInput(activeTargetMilestone.runs.toString());
+                                          setDashboardTargetInput(String(activeTargetMilestone?.runs ?? 0));
                                         }
                                       }
                                     }}
@@ -18455,8 +18496,8 @@ export default function App() {
                                     setIsMilestoneRotationPaused(true);
                                     setIsEditingScore(true);
                                     setIsEditingWickets(true);
-                                    setScoreInput(match.score.toString());
-                                    setWicketsInput(match.wickets.toString());
+                                    setScoreInput(String(match?.score ?? 0));
+                                    setWicketsInput(String(match?.wickets ?? 0));
                                   }
                                 }}
                               >
@@ -18604,8 +18645,8 @@ export default function App() {
                                   if (editingOversLocation !== 'dashboard') {
                                     setIsMilestoneRotationPaused(true);
                                     setEditingOversLocation('dashboard');
-                                    setOverInput(Math.floor(match.balls / ballsPerOver).toString());
-                                    setBallInput((match.balls % ballsPerOver).toString());
+                                    setOverInput(String(Math.floor(toFiniteNumber(match?.balls, 0) / ballsPerOver)));
+                                    setBallInput(String(toFiniteNumber(match?.balls, 0) % ballsPerOver));
                                   }
                                 }}
                               >
@@ -18991,7 +19032,7 @@ export default function App() {
                         } else if (event.runs === 0) {
                           label = '.';
                         } else {
-                          label = event.runs.toString();
+                          label = String(event?.runs ?? 0);
                         }
 
                         return (
@@ -19705,8 +19746,8 @@ export default function App() {
                           onClick={() => {
                             setIsMilestoneRotationPaused(true);
                             setEditingOversLocation('controller');
-                            setOverInput(Math.floor(match.balls / ballsPerOver).toString());
-                            setBallInput((match.balls % ballsPerOver).toString());
+                            setOverInput(String(Math.floor(toFiniteNumber(match?.balls, 0) / ballsPerOver)));
+                            setBallInput(String(toFiniteNumber(match?.balls, 0) % ballsPerOver));
                           }}
                           title={lang === 'bn' ? 'সরাসরি এডিট করতে ক্লিক করুন' : 'Click to directly edit'}
                         >
@@ -19715,10 +19756,10 @@ export default function App() {
                             <Edit3 size={6} className="opacity-0 group-hover:opacity-100 text-indigo-400 transition-opacity" />
                           </span>
                           <span className="text-xs font-mono font-black text-slate-800 dark:text-slate-100 leading-none group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                            {Math.floor(match.balls / ballsPerOver)}
+                            {Math.floor(toFiniteNumber(match?.balls, 0) / ballsPerOver)}
                           </span>
                         </div>
-                        <div className={cn("flex flex-col items-center justify-between bg-white dark:bg-slate-950/60 rounded-full border border-slate-200 dark:border-white/10 p-0.5 h-[26px] w-[14px] shrink-0 select-none shadow-sm gap-0.5", ((match.wickets >= (match.maxWickets || 10)) || (match.balls >= ((match.maxOvers || 20) * ballsPerOver))) && "invisible pointer-events-none")}>
+                        <div className={cn("flex flex-col items-center justify-between bg-white dark:bg-slate-950/60 rounded-full border border-slate-200 dark:border-white/10 p-0.5 h-[26px] w-[14px] shrink-0 select-none shadow-sm gap-0.5", ((toFiniteNumber(match?.wickets, 0) >= (match.maxWickets || 10)) || (toFiniteNumber(match?.balls, 0) >= ((match.maxOvers || 20) * ballsPerOver))) && "invisible pointer-events-none")}>
                           <button 
                             onClick={() => handleAdjustOvers(1)} 
                             className="text-emerald-500 hover:text-emerald-400 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors cursor-pointer active:scale-125 flex items-center justify-center w-full h-[45%]"
@@ -19745,8 +19786,8 @@ export default function App() {
                           onClick={() => {
                             setIsMilestoneRotationPaused(true);
                             setEditingOversLocation('controller');
-                            setOverInput(Math.floor(match.balls / ballsPerOver).toString());
-                            setBallInput((match.balls % ballsPerOver).toString());
+                            setOverInput(String(Math.floor(toFiniteNumber(match?.balls, 0) / ballsPerOver)));
+                            setBallInput(String(toFiniteNumber(match?.balls, 0) % ballsPerOver));
                           }}
                           title={lang === 'bn' ? 'সরাসরি এডিট করতে ক্লিক করুন' : 'Click to directly edit'}
                         >
@@ -20389,8 +20430,8 @@ export default function App() {
                                         }}
                                       >
                                         {val === '' ? idx+1 : (
-                                          val.toString().startsWith('W:') 
-                                            ? val.toString().split(':')[1]
+                                          String(val ?? '').startsWith('W:') 
+                                            ? String(val ?? '').split(':')[1]
                                             : val
                                         )}
                                       </button>

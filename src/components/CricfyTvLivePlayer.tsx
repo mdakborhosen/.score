@@ -186,7 +186,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [ytSuggestions, setYtSuggestions] = useState<YouTubeLiveSuggestion[]>([]);
   const [ytLoading, setYtLoading] = useState(false);
   const [ytSearchPageUrl, setYtSearchPageUrl] = useState('');
-  const [showYtSuggestions, setShowYtSuggestions] = useState(true);
+  const [showYtSuggestions, setShowYtSuggestions] = useState(!match.liveStreamUrl?.trim());
 
   const [savedChannels, setSavedChannels] = useState<CricfyChannelPreset[]>(() => {
     try {
@@ -220,6 +220,9 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     setStreamError(null);
     if (match.liveStreamUrl?.trim()) {
       setPlayerMode('stream');
+      setShowYtSuggestions(false);
+    } else {
+      setShowYtSuggestions(true);
     }
   }, [match.id, match.liveStreamUrl, match.cricfyChannelName]);
 
@@ -947,6 +950,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     }));
     if (cleanUrl) {
       setPlayerMode('stream');
+      setShowYtSuggestions(false);
       toast.success(
         lang === 'bn'
           ? '📺 Cricfy TV লাইভ স্ট্রিম লিংক সেভ হয়েছে!'
@@ -954,6 +958,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
       );
     } else {
       setPlayerMode('graphics');
+      setShowYtSuggestions(true);
       toast.info(lang === 'bn' ? 'লাইভ গ্রাফিক্স মোড চালু হয়েছে' : 'Switched to Live Graphics mode');
     }
     setIsEditingStream(false);
@@ -1023,7 +1028,10 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           <div className="flex items-center gap-1 flex-wrap">
             <button
               type="button"
-              onClick={() => setPlayerMode('graphics')}
+              onClick={() => {
+                setPlayerMode('graphics');
+                setShowYtSuggestions(true);
+              }}
               className={cn(
                 'px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all flex items-center gap-1',
                 playerMode === 'graphics'
@@ -1042,6 +1050,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                   setIsEditingStream(true);
                 } else {
                   setPlayerMode('stream');
+                  setShowYtSuggestions(false);
                 }
               }}
               className={cn(
@@ -1193,6 +1202,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                     setStreamUrlDraft('');
                     onUpdateMatch((prev) => ({ ...prev, liveStreamUrl: undefined }));
                     setPlayerMode('graphics');
+                    setShowYtSuggestions(true);
                     setIsEditingStream(false);
                   }}
                   className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-300 text-xs font-bold cursor-pointer"
@@ -1225,6 +1235,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                           cricfyChannelName: ch.name,
                         }));
                         setPlayerMode('stream');
+                        setShowYtSuggestions(false);
                         setIsEditingStream(false);
                       }}
                       className="text-cyan-200 hover:text-white font-bold cursor-pointer"
@@ -1456,12 +1467,24 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                 {ytSuggestions.length}
               </span>
             )}
+            <span className="text-[10px] font-bold text-cyan-300/80 ml-0.5">
+              {showYtSuggestions
+                ? lang === 'bn'
+                  ? '▲ লুকান'
+                  : '▲ Hide'
+                : lang === 'bn'
+                ? '▼ দেখুন'
+                : '▼ Show'}
+            </span>
           </button>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => fetchYouTubeLiveSuggestions(true)}
+              onClick={() => {
+                setShowYtSuggestions(true);
+                fetchYouTubeLiveSuggestions(true);
+              }}
               disabled={ytLoading}
               className="px-2 py-1 rounded-lg bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-[10px] font-bold text-slate-200 flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
               title={lang === 'bn' ? 'ইউটিউবে লাইভ ম্যাচ খুঁজুন' : 'Refresh YouTube Live Matches'}
@@ -1524,6 +1547,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                           cricfyChannelName: item.channelName,
                         }));
                         setPlayerMode('stream');
+                        setShowYtSuggestions(false);
                         toast.success(
                           lang === 'bn'
                             ? `📺 চালু হচ্ছে: ${item.title.slice(0, 40)}...`

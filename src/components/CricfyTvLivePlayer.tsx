@@ -15,10 +15,14 @@ import {
   Link2,
   Check,
   X,
-  Film
+  Film,
+  RefreshCw,
+  Youtube,
+  ExternalLink
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MatchState, getShortTeamName, getFootballDisplayTeamName } from '../types';
+import type { YouTubeLiveSuggestion } from '../lib/edge/youtubeLiveSearch';
 import { cn } from '@/lib/utils';
 
 export interface CricfyChannelPreset {
@@ -46,7 +50,13 @@ function detectStreamKind(url?: string): StreamKind {
   const clean = (url || '').trim();
   if (!clean) return 'graphics';
   const low = clean.toLowerCase();
-  if (low.includes('youtube.com/watch') || low.includes('youtu.be/') || low.includes('youtube.com/live')) {
+  if (
+    low.includes('youtube.com/watch') ||
+    low.includes('youtu.be/') ||
+    low.includes('youtube.com/live') ||
+    low.includes('youtube.com/embed') ||
+    low.includes('youtube.com/shorts')
+  ) {
     return 'youtube';
   }
   if (low.includes('.m3u8')) return 'hls';
@@ -63,13 +73,15 @@ function toYouTubeEmbedUrl(url: string): string {
       vid = u.pathname.replace(/^\//, '');
     } else if (u.pathname.includes('/live/')) {
       vid = u.pathname.split('/live/')[1]?.split('/')[0] || '';
+    } else if (u.pathname.includes('/shorts/')) {
+      vid = u.pathname.split('/shorts/')[1]?.split('/')[0] || '';
     } else if (u.pathname.includes('/embed/')) {
-      return url;
+      return url.includes('autoplay=') ? url : `${url}${url.includes('?') ? '&' : '?'}autoplay=1&playsinline=1&rel=0`;
     } else {
       vid = u.searchParams.get('v') || '';
     }
     if (vid) {
-      return `https://www.youtube.com/embed/${vid}?autoplay=1&mute=0&rel=0`;
+      return `https://www.youtube.com/embed/${vid}?autoplay=1&playsinline=1&rel=0`;
     }
   } catch {}
   return url;
@@ -96,6 +108,11 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [channelNameDraft, setChannelNameDraft] = useState(match.cricfyChannelName || '');
   const [isEditingStream, setIsEditingStream] = useState(false);
 
+  const [ytSuggestions, setYtSuggestions] = useState<YouTubeLiveSuggestion[]>([]);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytSearchPageUrl, setYtSearchPageUrl] = useState('');
+  const [showYtSuggestions, setShowYtSuggestions] = useState(true);
+
   const [savedChannels, setSavedChannels] = useState<CricfyChannelPreset[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_CRICFY_CHANNELS);
@@ -119,6 +136,51 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
       setPlayerMode('stream');
     }
   }, [match.id, match.liveStreamUrl, match.cricfyChannelName]);
+
+  const fetchYouTubeLiveSuggestions = async (forceRefresh = false) => {
+    const t1 = (match.team1 || '').trim();
+    const t2 = (match.team2 || '').trim();
+    const sport = match.sport === 'football' ? 'football' : 'cricket';
+    const fallbackYtUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${t1} vs ${t2} ${sport} live match`)}&sp=EgJAAQ%253D%253D`;
+    setYtSearchPageUrl(fallbackYtUrl);
+
+    if (!t1 && !t2) return;
+    setYtLoading(true);
+    try {
+      const res = await fetch('/api/youtube/live-suggestions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          team1: t1,
+          team2: t2,
+          sport,
+          refresh: forceRefresh,
+        }),
+      });
+      if (!res.ok) {
+        setYtSuggestions([]);
+        return;
+      }
+      const data = await res.json();
+      if (data?.searchPageUrl) {
+        setYtSearchPageUrl(data.searchPageUrl);
+      }
+      if (Array.isArray(data?.suggestions)) {
+        setYtSuggestions(data.suggestions);
+      } else {
+        setYtSuggestions([]);
+      }
+    } catch {
+      setYtSuggestions([]);
+    } finally {
+      setYtLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchYouTubeLiveSuggestions(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id, match.team1, match.team2, match.sport]);
 
   const activeStreamUrl = (match.liveStreamUrl || '').trim();
   const streamKind = useMemo(() => {
@@ -936,6 +998,156 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
               </div>
             )}
           </div>
+        )}
+      </div>
+
+      {/* YouTube Live Match Suggestions Strip for Current Teams */}
+      <div className="border-t border-white/10 bg-slate-900/95 px-3 py-2.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowYtSuggestions((prev) => !prev)}
+            className="flex items-center gap-1.5 text-left cursor-pointer"
+          >
+            <Youtube size={14} className="text-rose-500 shrink-0" />
+            <span className="text-[11px] font-black text-white">
+              {lang === 'bn'
+                ? `ইউটিউব লাইভ ম্যাচ সাজেশন (${s1} vs ${s2})`
+                : `YouTube Live Suggestions (${s1} vs ${s2})`}
+            </span>
+            {ytSuggestions.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono text-[9px] font-black">
+                {ytSuggestions.length}
+              </span>
+            )}
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => fetchYouTubeLiveSuggestions(true)}
+              disabled={ytLoading}
+              className="px-2 py-1 rounded-lg bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-[10px] font-bold text-slate-200 flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
+              title={lang === 'bn' ? 'ইউটিউবে লাইভ ম্যাচ খুঁজুন' : 'Refresh YouTube Live Matches'}
+            >
+              <RefreshCw size={10} className={cn(ytLoading && 'animate-spin')} />
+              <span>{lang === 'bn' ? 'খুঁজুন' : 'Refresh'}</span>
+            </button>
+
+            {ytSearchPageUrl && (
+              <a
+                href={ytSearchPageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-[10px] font-bold text-rose-200 flex items-center gap-1 transition-all"
+                title={lang === 'bn' ? 'সরাসরি ইউটিউব সার্চ দেখুন' : 'Search on YouTube'}
+              >
+                <ExternalLink size={10} />
+                <span>YouTube</span>
+              </a>
+            )}
+          </div>
+        </div>
+
+        {showYtSuggestions && (
+          <>
+            {ytLoading && ytSuggestions.length === 0 ? (
+              <div className="flex items-center gap-2 py-3 px-2 text-xs text-slate-400">
+                <RefreshCw size={13} className="animate-spin text-rose-400" />
+                <span>
+                  {lang === 'bn'
+                    ? `${t1Name} vs ${t2Name}-এর ইউটিউব লাইভ ম্যাচ খোঁজা হচ্ছে...`
+                    : `Searching YouTube live matches for ${t1Name} vs ${t2Name}...`}
+                </span>
+              </div>
+            ) : ytSuggestions.length === 0 ? (
+              <div className="py-2.5 px-3 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>
+                  {lang === 'bn'
+                    ? 'এই মুহূর্তে সরাসরি ইউটিউব লাইভ সাজেশন পাওয়া যায়নি। রিফ্রেশ দিন অথবা সরাসরি YouTube বাটনে খুঁজুন।'
+                    : 'No live suggestions found right now. Try Refresh or search directly on YouTube.'}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+                {ytSuggestions.map((item) => {
+                  const isPlayingNow =
+                    playerMode === 'stream' &&
+                    (activeStreamUrl.includes(item.videoId) || activeStreamUrl === item.watchUrl);
+
+                  return (
+                    <button
+                      key={item.videoId}
+                      type="button"
+                      onClick={() => {
+                        setStreamUrlDraft(item.watchUrl);
+                        setChannelNameDraft(item.channelName);
+                        onUpdateMatch((prev) => ({
+                          ...prev,
+                          liveStreamUrl: item.watchUrl,
+                          cricfyChannelName: item.channelName,
+                        }));
+                        setPlayerMode('stream');
+                        toast.success(
+                          lang === 'bn'
+                            ? `📺 চালু হচ্ছে: ${item.title.slice(0, 40)}...`
+                            : `📺 Playing: ${item.title.slice(0, 40)}...`
+                        );
+                      }}
+                      className={cn(
+                        'w-56 shrink-0 rounded-xl border text-left overflow-hidden transition-all cursor-pointer flex flex-col bg-slate-950/90 hover:border-rose-400/60 group',
+                        isPlayingNow
+                          ? 'border-rose-500 ring-1 ring-rose-500/50 shadow-lg shadow-rose-950/40'
+                          : 'border-white/10'
+                      )}
+                    >
+                      <div className="relative w-full aspect-video bg-slate-900 overflow-hidden">
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30" />
+
+                        <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
+                          {item.isLive ? (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shadow">
+                              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                              <span>LIVE</span>
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900/85 text-slate-200 text-[9px] font-bold">
+                              VIDEO
+                            </span>
+                          )}
+                          {item.viewersText && (
+                            <span className="px-1.5 py-0.5 rounded bg-black/75 text-amber-200 text-[9px] font-mono">
+                              {item.viewersText}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-rose-600/90 group-hover:bg-rose-500 text-white text-[9px] font-black flex items-center gap-1 shadow">
+                          <Play size={9} />
+                          <span>{isPlayingNow ? (lang === 'bn' ? 'চলছে' : 'Playing') : (lang === 'bn' ? 'চালান' : 'Watch')}</span>
+                        </div>
+                      </div>
+
+                      <div className="p-2 space-y-0.5 flex-1 flex flex-col justify-between">
+                        <div className="text-[11px] font-bold text-white line-clamp-2 leading-snug">
+                          {item.title}
+                        </div>
+                        <div className="text-[10px] text-cyan-300/85 truncate font-semibold">
+                          {item.channelName}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

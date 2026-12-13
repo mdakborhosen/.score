@@ -10,6 +10,7 @@ import axios from "axios";
 import * as cheerio from "cheerio";
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import { INITIAL_SPORTS_NEWS, type SportsNewsArticle } from "./data/sportsNewsData.ts";
+import { searchYouTubeLiveMatches } from "./src/lib/edge/youtubeLiveSearch.ts";
 
 dotenv.config();
 
@@ -6967,6 +6968,36 @@ Return ONLY valid JSON without markdown fences.`
       return res.status(500).json({ error: err?.message || "Failed to parse live cricket score" });
     }
   });
+
+  const youtubeLiveSearchCache = new Map<string, { time: number; data: any }>();
+  const handleYouTubeLiveSuggestions = async (req: any, res: any) => {
+    try {
+      const team1 = String((req.body?.team1 ?? req.query?.team1) || "").trim();
+      const team2 = String((req.body?.team2 ?? req.query?.team2) || "").trim();
+      const sport = String((req.body?.sport ?? req.query?.sport) || "cricket").trim();
+      const query = String((req.body?.query ?? req.query?.query) || "").trim();
+      const forceRefresh = Boolean(req.body?.refresh || req.query?.refresh === "true" || req.query?.refresh === "1");
+      const cacheKey = `${sport}|${team1.toLowerCase()}|${team2.toLowerCase()}|${query.toLowerCase()}`;
+      const now = Date.now();
+      const cached = youtubeLiveSearchCache.get(cacheKey);
+      if (!forceRefresh && cached && now - cached.time < 60000) {
+        return res.json(cached.data);
+      }
+      const data = await searchYouTubeLiveMatches({ team1, team2, sport, query });
+      if (data.suggestions.length > 0) {
+        youtubeLiveSearchCache.set(cacheKey, { time: now, data });
+      }
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        suggestions: [],
+        error: err?.message || "Failed to fetch YouTube live suggestions"
+      });
+    }
+  };
+  app.get("/api/youtube/live-suggestions", handleYouTubeLiveSuggestions);
+  app.post("/api/youtube/live-suggestions", handleYouTubeLiveSuggestions);
 
   // Sofascore Web Preview Frame Endpoint (avoids X-Frame-Options: SAMEORIGIN block when previewing Sofascore links in-app)
   app.get("/api/sofascore-web-preview", async (req, res) => {

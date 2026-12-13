@@ -20,14 +20,12 @@ import {
   Youtube,
   ExternalLink,
   PictureInPicture2,
-  Clock,
   Sparkles,
   ArrowUp
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MatchState, getShortTeamName, getFootballDisplayTeamName } from '../types';
 import type { YouTubeLiveSuggestion } from '../lib/edge/youtubeLiveSearch';
-import { useSpoilerDelayPreference } from '../hooks/useSpoilerDelay';
 import { cn } from '@/lib/utils';
 
 export interface CricfyChannelPreset {
@@ -254,7 +252,6 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(initialPrefs.isMuted);
   const [autoPipEnabled, setAutoPipEnabled] = useState<boolean>(initialPrefs.autoPipEnabled);
   const [eventBannersEnabled, setEventBannersEnabled] = useState<boolean>(initialPrefs.eventBannersEnabled);
-  const [spoilerDelaySec, , cycleSpoilerDelay] = useSpoilerDelayPreference();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -1449,32 +1446,6 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                const next = cycleSpoilerDelay();
-                toast.info(
-                  next === 0
-                    ? (lang === 'bn' ? '⏱ অ্যান্টি-স্পয়লার ডিলে বন্ধ (রিয়েল-টাইম স্কোর)' : '⏱ Spoiler delay OFF (Real-time score)')
-                    : (lang === 'bn' ? `⏱ অ্যান্টি-স্পয়লার ${next} সেকেন্ড স্কোর ডিলে চালু হয়েছে` : `⏱ Anti-spoiler ${next}s score delay enabled`)
-                );
-              }}
-              className={cn(
-                'px-2 py-1 rounded-lg text-[10px] font-mono font-black border cursor-pointer transition-all flex items-center gap-1',
-                spoilerDelaySec > 0
-                  ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
-                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
-              )}
-              title={
-                lang === 'bn'
-                  ? 'অ্যান্টি-স্পয়লার ডিলে (স্ট্রিমের সাথে স্কোর সিঙ্ক রাখতে 0s / 15s / 30s পরিবর্তন করুন)'
-                  : 'Toggle Anti-Spoiler Score Delay (0s / 15s / 30s)'
-              }
-            >
-              <Clock size={10} />
-              <span>{spoilerDelaySec > 0 ? `-${spoilerDelaySec}s` : '0s'}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setAutoPipEnabled((prev) => !prev)}
               className={cn(
                 'p-1.5 rounded-lg border cursor-pointer transition-all',
@@ -1882,8 +1853,6 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                     ? lang === 'bn'
                       ? 'সিঙ্ক হচ্ছে...'
                       : 'SYNCING...'
-                    : spoilerDelaySec > 0
-                    ? `-${spoilerDelaySec}s`
                     : 'HD LIVE'}
                 </span>
               </button>

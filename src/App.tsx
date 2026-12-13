@@ -149,9 +149,9 @@ import { TournamentPointsModal } from './components/TournamentPointsModal';
 import { CricfyTvLivePlayer } from './components/CricfyTvLivePlayer';
 import {
   announceCricketBallEvent,
+  announceCelebrationEvent,
   requestMatchNotificationPermission,
   playMatchChime,
-  sendMatchNotification,
   speakCommentary
 } from './lib/voiceCommentary';
 import { fetchLiveMatchDirectClient, fetchClientFootballLive, extractFootballTeamsFromUrlClient } from './lib/clientLiveMatchSync';
@@ -5819,9 +5819,10 @@ export default function App() {
   const [isTournamentPointsOpen, setIsTournamentPointsOpen] = useState(false);
   const [voiceCommentaryEnabled, setVoiceCommentaryEnabled] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('score-voice-commentary') === '1';
+      const saved = localStorage.getItem('score-voice-commentary');
+      return saved === null ? true : saved === '1';
     } catch {
-      return false;
+      return true;
     }
   });
   const [soundEffectsEnabled, setSoundEffectsEnabled] = useState<boolean>(() => {
@@ -9139,6 +9140,7 @@ export default function App() {
   const flickerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevCelebrationMatchRef = useRef<MatchState | null>(null);
   const lastManualBallAlertAtRef = useRef<number>(0);
+  const lastAnnouncedEventKeyRef = useRef<string>('');
 
   const dismissCelebration = useCallback(() => {
     if (celebrationTimerRef.current) {
@@ -9212,43 +9214,26 @@ export default function App() {
         triggerCelebration(detected);
       }
       const nowAlertMs = Date.now();
-      if (nowAlertMs - lastManualBallAlertAtRef.current > 900) {
-        const isWktType =
-          detected.type === 'wicket' ||
-          detected.type === 'hat_trick' ||
-          detected.type === 'five_wickets' ||
-          detected.type === 'ten_wickets';
-        if (soundEffectsEnabled) {
-          const chimeKind = isWktType
-            ? 'wicket'
-            : detected.type === 'six'
-              ? 'six'
-              : detected.type === 'four'
-                ? 'four'
-                : detected.type === 'goal'
-                  ? 'goal'
-                  : 'milestone';
-          playMatchChime(chimeKind);
-        }
-        const alertTitle =
-          detected.type === 'goal'
-            ? (lang === 'bn' ? `⚽ গোল! ${detected.teamName || match.team1}` : `⚽ GOAL! ${detected.teamName || match.team1}`)
-            : isWktType
-              ? (lang === 'bn' ? `উইকেট! ${detected.wicketType || ''}` : `WICKET! ${detected.wicketType || ''}`)
-              : detected.type === 'six'
-                ? (lang === 'bn' ? 'বিশাল ছক্কা! ৬ রান!' : 'MAXIMUM SIX!')
-                : detected.type === 'four'
-                  ? (lang === 'bn' ? 'দারুণ চার! ৪ রান!' : 'FOUR RUNS!')
-                  : detected.type === 'milestone_runs'
-                    ? `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 50}!`
-                    : (detected.subLabel || match.name);
-        const alertBody = detected.subLabel || detected.totalScore || match.liveStatusText || match.name;
-        if (voiceCommentaryEnabled && alertTitle) {
-          speakCommentary(`${alertTitle}. ${alertBody}`, lang);
-        }
-        if (notificationsEnabled && alertTitle) {
-          sendMatchNotification(alertTitle, alertBody);
-        }
+      const isMajorMilestone =
+        detected.type === 'hat_trick' ||
+        detected.type === 'five_wickets' ||
+        detected.type === 'ten_wickets' ||
+        detected.type === 'milestone_runs' ||
+        detected.type === 'goal' ||
+        detected.type === 'red_card';
+      const notRecentlyHandledByManual = nowAlertMs - lastManualBallAlertAtRef.current > 900;
+      const eventKey = detected.eventKey || `${detected.type}-${match.id}-${match.score}-${match.wickets}`;
+
+      if ((isMajorMilestone || notRecentlyHandledByManual) && lastAnnouncedEventKeyRef.current !== eventKey) {
+        lastAnnouncedEventKeyRef.current = eventKey;
+        announceCelebrationEvent({
+          celebration: detected,
+          battingTeam: match.battingTeam || match.team1 || '',
+          lang,
+          voiceEnabled: voiceCommentaryEnabled,
+          soundEnabled: soundEffectsEnabled,
+          notificationsEnabled
+        });
       }
     }
   }, [match, displayConfigs.showAnimations, lang, triggerCelebration, dismissCelebration, soundEffectsEnabled, voiceCommentaryEnabled, notificationsEnabled]);
@@ -12995,11 +12980,17 @@ export default function App() {
                   localStorage.setItem('score-sound-effects', '1');
                 } catch {}
                 if (nextVoice) {
+                  playMatchChime('four');
+                  speakCommentary(
+                    lang === 'bn' ? 'বাউন্ডারি, উইকেট, ৫০, ১০০ ও হ্যাটট্রিক সাউন্ড অ্যালার্ট চালু হয়েছে।' : 'Boundary, wicket, 50, 100 and hat-trick voice alerts enabled.',
+                    lang,
+                    'Boundary, wicket, 50, 100 and hat-trick voice alerts enabled.'
+                  );
                   const perm = await requestMatchNotificationPermission();
                   setNotificationsEnabled(perm === 'granted');
-                  toast.success(lang === 'bn' ? 'লাইভ ভয়েস কমেন্ট্রি ও সাউন্ড চালু হয়েছে!' : 'Live Voice Commentary & Alerts enabled!');
+                  toast.success(lang === 'bn' ? 'বাউন্ডারি, উইকেট, ৫০, ১০০ ও হ্যাটট্রিক ভয়েস অ্যালার্ট চালু হয়েছে!' : 'Event Voice Commentary & Alerts enabled!');
                 } else {
-                  toast.info(lang === 'bn' ? 'ভয়েস কমেন্ট্রি বন্ধ করা হয়েছে' : 'Voice Commentary muted');
+                  toast.info(lang === 'bn' ? 'ভয়েস অ্যালার্ট বন্ধ করা হয়েছে' : 'Voice Alerts muted');
                 }
               }}
               className={cn(

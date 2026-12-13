@@ -37,7 +37,6 @@ import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
 import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
 import { MatchQuickActionMenu } from './MatchQuickActionMenu';
 import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
-import { useDelayedMatch, useSpoilerDelayPreference } from '../hooks/useSpoilerDelay';
 import { cn } from '@/lib/utils';
 import {
   isRawUnmappedCodeString,
@@ -105,7 +104,7 @@ interface CricketMatchArenaProps {
 }
 
 export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
-  match: rawMatch,
+  match,
   onUpdateMatch,
   lang,
   t,
@@ -151,31 +150,18 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
     } catch {}
   }, [showCricfyTv]);
 
-  const [spoilerDelaySec] = useSpoilerDelayPreference();
-  const match = useDelayedMatch(
-    rawMatch,
-    spoilerDelaySec,
-    showCricfyTv && Boolean(rawMatch.liveStreamUrl?.trim())
-  );
-
   const dateTimeInfo = formatMatchDateTimeDisplay(match.matchStartTime, match.matchStartTimeIso, lang, match.matchDate);
   const isFinished = Boolean(match.isFinished);
-  const isDelayActive = spoilerDelaySec > 0 && showCricfyTv && Boolean(rawMatch.liveStreamUrl?.trim());
   const {
     cleanT1,
     cleanT2,
     isT2Batting,
     battingTeamName,
-    team1DisplayScore: propT1Score,
-    team2DisplayScore: propT2Score,
+    team1DisplayScore,
+    team2DisplayScore,
     isTeam1YetToBat,
     isTeam2YetToBat
   } = resolvedBattingInfo;
-
-  const delayedOv = `${Math.floor((match.balls || 0) / ballsPerOver)}.${(match.balls || 0) % ballsPerOver}`;
-  const delayedActiveScore = `${match.score}/${match.wickets} (${delayedOv})`;
-  const team1DisplayScore = isDelayActive && !isT2Batting && !isTeam1YetToBat ? delayedActiveScore : propT1Score;
-  const team2DisplayScore = isDelayActive && isT2Batting && !isTeam2YetToBat ? delayedActiveScore : propT2Score;
 
   // Which team's player scorecard dropdown is open beneath the teams ('team1' | 'team2' | 'both' | null)
   const [expandedTeamDropdown, setExpandedTeamDropdown] = useState<'team1' | 'team2' | 'both' | null>(null);

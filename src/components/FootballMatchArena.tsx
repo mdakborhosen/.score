@@ -10,7 +10,6 @@ import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
 import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
 import { MatchQuickActionMenu } from './MatchQuickActionMenu';
 import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
-import { useDelayedMatch, useSpoilerDelayPreference } from '../hooks/useSpoilerDelay';
 import { toast } from 'sonner';
 
 interface FootballMatchArenaProps {
@@ -36,7 +35,7 @@ export const getFootballSourceHref = (m: MatchState): string => {
 };
 
 export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
-  match: rawMatch,
+  match,
   onUpdateMatch,
   onShareResult,
   onOpenSyncModal,
@@ -58,13 +57,6 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
       localStorage.setItem('cricfy-tv-arena-open-v1', String(showCricfyTv));
     } catch {}
   }, [showCricfyTv]);
-
-  const [spoilerDelaySec] = useSpoilerDelayPreference();
-  const match = useDelayedMatch(
-    rawMatch,
-    spoilerDelaySec,
-    showCricfyTv && Boolean(rawMatch.liveStreamUrl?.trim())
-  );
 
   const [isAddingGoal, setIsAddingGoal] = useState(false);
   const [goalMinute, setGoalMinute] = useState("75'");

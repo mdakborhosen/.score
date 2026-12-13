@@ -296,6 +296,9 @@ export function detectCricketCelebration(
         return candidate;
       }
     }
+    if (next.liveBallEvent && next.liveBallEvent !== prev.liveBallEvent && (scoreDelta > 0 || wktDelta > 0 || nextBalls > prevBalls)) {
+      return next.liveBallEvent;
+    }
     return undefined;
   })();
 

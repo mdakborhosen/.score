@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Clock, Share2, Plus, Trash2, Edit3, Check, X, 
   RefreshCw, Activity
@@ -10,6 +10,7 @@ import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
 import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
 import { MatchQuickActionMenu } from './MatchQuickActionMenu';
 import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
+import { useDelayedMatch, useSpoilerDelayPreference } from '../hooks/useSpoilerDelay';
 import { toast } from 'sonner';
 
 interface FootballMatchArenaProps {
@@ -35,7 +36,7 @@ export const getFootballSourceHref = (m: MatchState): string => {
 };
 
 export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
-  match,
+  match: rawMatch,
   onUpdateMatch,
   onShareResult,
   onOpenSyncModal,
@@ -44,6 +45,27 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   onDeleteMatch,
   lang
 }) => {
+  const [showCricfyTv, setShowCricfyTv] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('cricfy-tv-arena-open-v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricfy-tv-arena-open-v1', String(showCricfyTv));
+    } catch {}
+  }, [showCricfyTv]);
+
+  const [spoilerDelaySec] = useSpoilerDelayPreference();
+  const match = useDelayedMatch(
+    rawMatch,
+    spoilerDelaySec,
+    showCricfyTv && Boolean(rawMatch.liveStreamUrl?.trim())
+  );
+
   const [isAddingGoal, setIsAddingGoal] = useState(false);
   const [goalMinute, setGoalMinute] = useState("75'");
   const [goalPlayer, setGoalPlayer] = useState('');
@@ -62,7 +84,6 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
 
   const [isEditingVenue, setIsEditingVenue] = useState(false);
   const [venueInput, setVenueInput] = useState(match.footballVenue || '');
-  const [showCricfyTv, setShowCricfyTv] = useState(true);
   const [showInsights, setShowInsights] = useState(false);
 
   const score1 = match.footballScore1 ?? 0;

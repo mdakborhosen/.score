@@ -18,11 +18,16 @@ import {
   Film,
   RefreshCw,
   Youtube,
-  ExternalLink
+  ExternalLink,
+  PictureInPicture2,
+  Clock,
+  Sparkles,
+  ArrowUp
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MatchState, getShortTeamName, getFootballDisplayTeamName } from '../types';
 import type { YouTubeLiveSuggestion } from '../lib/edge/youtubeLiveSearch';
+import { useSpoilerDelayPreference } from '../hooks/useSpoilerDelay';
 import { cn } from '@/lib/utils';
 
 export interface CricfyChannelPreset {
@@ -33,6 +38,75 @@ export interface CricfyChannelPreset {
 }
 
 const STORAGE_KEY_CRICFY_CHANNELS = 'cricfy-tv-custom-channels-v1';
+const STORAGE_KEY_CRICFY_PREFS = 'cricfy-tv-player-prefs-v1';
+const STORAGE_KEY_MATCH_STREAMS = 'cricfy-tv-match-streams-v1';
+
+interface CricfyPlayerPrefs {
+  showScorebugHud: boolean;
+  isMuted: boolean;
+  autoPipEnabled: boolean;
+  eventBannersEnabled: boolean;
+}
+
+function readCricfyPrefs(): CricfyPlayerPrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_CRICFY_PREFS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        showScorebugHud: typeof parsed?.showScorebugHud === 'boolean' ? parsed.showScorebugHud : false,
+        isMuted: typeof parsed?.isMuted === 'boolean' ? parsed.isMuted : false,
+        autoPipEnabled: typeof parsed?.autoPipEnabled === 'boolean' ? parsed.autoPipEnabled : true,
+        eventBannersEnabled: typeof parsed?.eventBannersEnabled === 'boolean' ? parsed.eventBannersEnabled : true,
+      };
+    }
+  } catch {}
+  return {
+    showScorebugHud: false,
+    isMuted: false,
+    autoPipEnabled: true,
+    eventBannersEnabled: true,
+  };
+}
+
+function getMatchStreamTeamKey(t1?: string, t2?: string): string {
+  return `${(t1 || '').trim().toLowerCase()}|${(t2 || '').trim().toLowerCase()}`;
+}
+
+function readSavedMatchStream(matchId: string, t1?: string, t2?: string): { url: string; channelName?: string } | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MATCH_STREAMS);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, { url: string; channelName?: string }>;
+    if (map[matchId]?.url) return map[matchId];
+    const tk = getMatchStreamTeamKey(t1, t2);
+    if (tk !== '|' && map[tk]?.url) return map[tk];
+  } catch {}
+  return null;
+}
+
+function saveMatchStreamMemory(
+  matchId: string,
+  t1: string | undefined,
+  t2: string | undefined,
+  url?: string,
+  channelName?: string
+) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MATCH_STREAMS);
+    const map: Record<string, { url: string; channelName?: string }> = raw ? JSON.parse(raw) : {};
+    const tk = getMatchStreamTeamKey(t1, t2);
+    if (url && url.trim()) {
+      const entry = { url: url.trim(), channelName: channelName?.trim() || undefined };
+      map[matchId] = entry;
+      if (tk !== '|') map[tk] = entry;
+    } else {
+      delete map[matchId];
+      if (tk !== '|') delete map[tk];
+    }
+    localStorage.setItem(STORAGE_KEY_MATCH_STREAMS, JSON.stringify(map));
+  } catch {}
+}
 
 interface CricfyTvLivePlayerProps {
   match: MatchState;
@@ -172,11 +246,16 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   compactHeader = false,
 }) => {
   const isFootball = match.sport === 'football';
+  const initialPrefs = useMemo(() => readCricfyPrefs(), []);
   const [playerMode, setPlayerMode] = useState<'graphics' | 'stream'>(
     match.liveStreamUrl?.trim() ? 'stream' : 'graphics'
   );
-  const [showScorebugHud, setShowScorebugHud] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [showScorebugHud, setShowScorebugHud] = useState<boolean>(initialPrefs.showScorebugHud);
+  const [isMuted, setIsMuted] = useState<boolean>(initialPrefs.isMuted);
+  const [autoPipEnabled, setAutoPipEnabled] = useState<boolean>(initialPrefs.autoPipEnabled);
+  const [eventBannersEnabled, setEventBannersEnabled] = useState<boolean>(initialPrefs.eventBannersEnabled);
+  const [spoilerDelaySec, , cycleSpoilerDelay] = useSpoilerDelayPreference();
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamUrlDraft, setStreamUrlDraft] = useState(match.liveStreamUrl || '');
@@ -187,6 +266,15 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [ytLoading, setYtLoading] = useState(false);
   const [ytSearchPageUrl, setYtSearchPageUrl] = useState('');
   const [showYtSuggestions, setShowYtSuggestions] = useState(!match.liveStreamUrl?.trim());
+
+  const [isScrolledOut, setIsScrolledOut] = useState(false);
+  const [miniDismissed, setMiniDismissed] = useState(false);
+  const [flashEvent, setFlashEvent] = useState<{
+    id: number;
+    kind: 'four' | 'six' | 'wicket' | 'goal';
+    title: string;
+    subtitle: string;
+  } | null>(null);
 
   const [savedChannels, setSavedChannels] = useState<CricfyChannelPreset[]>(() => {
     try {
@@ -201,6 +289,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
   const [isStreamBuffering, setIsStreamBuffering] = useState(false);
 
+  const viewportSlotRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -216,6 +305,46 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const isMutedRef = useRef(isMuted);
   isMutedRef.current = isMuted;
 
+  const failedStreamUrlsRef = useRef<Set<string>>(new Set());
+  const pendingBackupForUrlRef = useRef<string | null>(null);
+  const ytSuggestionsRef = useRef<YouTubeLiveSuggestion[]>(ytSuggestions);
+  ytSuggestionsRef.current = ytSuggestions;
+
+  // Persist player preferences automatically
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_CRICFY_PREFS,
+        JSON.stringify({
+          showScorebugHud,
+          isMuted,
+          autoPipEnabled,
+          eventBannersEnabled,
+        })
+      );
+    } catch {}
+  }, [showScorebugHud, isMuted, autoPipEnabled, eventBannersEnabled]);
+
+  // Reset failed-stream history when switching match, and restore remembered stream URL for the match if unset
+  useEffect(() => {
+    failedStreamUrlsRef.current.clear();
+    pendingBackupForUrlRef.current = null;
+    if (!match.liveStreamUrl?.trim()) {
+      const remembered = readSavedMatchStream(match.id, match.team1, match.team2);
+      if (remembered?.url) {
+        onUpdateMatch((prev) => {
+          if (prev.id !== match.id || prev.liveStreamUrl?.trim()) return prev;
+          return {
+            ...prev,
+            liveStreamUrl: remembered.url,
+            cricfyChannelName: remembered.channelName || prev.cricfyChannelName,
+          };
+        });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id]);
+
   useEffect(() => {
     setStreamUrlDraft(match.liveStreamUrl || '');
     setChannelNameDraft(match.cricfyChannelName || '');
@@ -223,10 +352,11 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     if (match.liveStreamUrl?.trim()) {
       setPlayerMode('stream');
       setShowYtSuggestions(false);
+      saveMatchStreamMemory(match.id, match.team1, match.team2, match.liveStreamUrl, match.cricfyChannelName);
     } else {
       setShowYtSuggestions(true);
     }
-  }, [match.id, match.liveStreamUrl, match.cricfyChannelName]);
+  }, [match.id, match.team1, match.team2, match.liveStreamUrl, match.cricfyChannelName]);
 
   const fetchYouTubeLiveSuggestions = async (forceRefresh = false) => {
     const t1 = (match.team1 || '').trim();
@@ -520,11 +650,14 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           onError: () => {
             if (cancelled) return;
             setIsStreamBuffering(false);
-            setStreamError(
-              lang === 'bn'
-                ? 'এই ইউটিউব ভিডিওটি অ্যাপের ভেতর এম্বেড করার অনুমতি দিচ্ছে না। অন্য একটি লাইভ সাজেশন বেছে নিন।'
-                : 'This YouTube stream cannot be embedded. Please choose another live suggestion.'
-            );
+            const switched = trySwitchToBackupStream(activeStreamUrl);
+            if (!switched) {
+              setStreamError(
+                lang === 'bn'
+                  ? 'এই ইউটিউব ভিডিওটি অ্যাপের ভেতর এম্বেড করা যাচ্ছে না। ব্যাকআপ স্ট্রিম খোঁজা হচ্ছে বা অন্য একটি সাজেশন বেছে নিন।'
+                  : 'This YouTube stream cannot be embedded. Searching for backup live stream...'
+              );
+            }
           },
         },
       });
@@ -652,11 +785,14 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (data.fatal) {
             setIsStreamBuffering(false);
-            setStreamError(
-              lang === 'bn'
-                ? 'স্ট্রিমটি লোড করা যায়নি (CORS বা লিংক অফলাইন হতে পারে)। নিচের লাইভ গ্রাফিক্স মোড চালু রাখা হয়েছে।'
-                : 'Stream failed to load (CORS or offline link). You can switch to Live TV Graphics.'
-            );
+            const switched = trySwitchToBackupStream(activeStreamUrl);
+            if (!switched) {
+              setStreamError(
+                lang === 'bn'
+                  ? 'স্ট্রিমটি লোড করা যায়নি (CORS বা লিংক অফলাইন হতে পারে)। নিচের লাইভ গ্রাফিক্স মোড চালু রাখা হয়েছে।'
+                  : 'Stream failed to load (CORS or offline link). You can switch to Live TV Graphics.'
+              );
+            }
           }
         });
       } else {
@@ -751,6 +887,176 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     }
     return '0';
   }, [match.liveRecentBalls, match.history]);
+
+  // Smart Auto Backup Stream Switcher when current stream errors or is embed-blocked
+  const trySwitchToBackupStream = (failedUrl: string): boolean => {
+    if (!failedUrl) return false;
+    failedStreamUrlsRef.current.add(failedUrl);
+    const failedVid = extractYouTubeVideoId(failedUrl);
+    const list = ytSuggestionsRef.current;
+    const candidates = list.filter((item) => {
+      if (item.watchUrl === failedUrl || failedStreamUrlsRef.current.has(item.watchUrl)) return false;
+      if (failedVid && item.videoId === failedVid) return false;
+      return true;
+    });
+    const backup = candidates.find((c) => c.isLive) || candidates[0];
+    if (backup) {
+      pendingBackupForUrlRef.current = null;
+      setStreamError(null);
+      setStreamUrlDraft(backup.watchUrl);
+      setChannelNameDraft(backup.channelName);
+      saveMatchStreamMemory(match.id, match.team1, match.team2, backup.watchUrl, backup.channelName);
+      onUpdateMatch((prev) => ({
+        ...prev,
+        liveStreamUrl: backup.watchUrl,
+        cricfyChannelName: backup.channelName,
+      }));
+      setPlayerMode('stream');
+      setShowYtSuggestions(false);
+      toast.info(
+        lang === 'bn'
+          ? `🔄 স্ট্রিমটি বন্ধ থাকায় ব্যাকআপ লাইভে সুইচ হয়েছে: ${backup.channelName}`
+          : `🔄 Switched to backup live stream: ${backup.channelName}`
+      );
+      return true;
+    }
+
+    if (list.length === 0 && !ytLoading) {
+      pendingBackupForUrlRef.current = failedUrl;
+      fetchYouTubeLiveSuggestions(true);
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    if (pendingBackupForUrlRef.current && ytSuggestions.length > 0) {
+      const failed = pendingBackupForUrlRef.current;
+      pendingBackupForUrlRef.current = null;
+      if (activeStreamUrl === failed) {
+        trySwitchToBackupStream(failed);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ytSuggestions]);
+
+  // Scroll-based Floating Mini-TV (PiP) detection
+  useEffect(() => {
+    const slot = viewportSlotRef.current;
+    if (!slot || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (!entry.isIntersecting && entry.boundingClientRect.bottom < 90) {
+          setIsScrolledOut(true);
+        } else if (entry.isIntersecting) {
+          setIsScrolledOut(false);
+          setMiniDismissed(false);
+        }
+      },
+      { threshold: 0.12 }
+    );
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [streamKind]);
+
+  // Event Flash Banner detector (4, 6, Wicket, Goal)
+  const prevEventSnapRef = useRef<{
+    matchId: string;
+    score: number;
+    wickets: number;
+    balls: number;
+    fb1: number;
+    fb2: number;
+    goalsCount: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const snap = {
+      matchId: match.id,
+      score: match.score || 0,
+      wickets: match.wickets || 0,
+      balls: match.balls || 0,
+      fb1: match.footballScore1 ?? 0,
+      fb2: match.footballScore2 ?? 0,
+      goalsCount: (match.footballGoals || []).length,
+    };
+
+    const prev = prevEventSnapRef.current;
+    prevEventSnapRef.current = snap;
+
+    if (!prev || prev.matchId !== snap.matchId || !eventBannersEnabled) {
+      if (prev && prev.matchId !== snap.matchId) setFlashEvent(null);
+      return;
+    }
+
+    let nextFlash: { kind: 'four' | 'six' | 'wicket' | 'goal'; title: string; subtitle: string } | null = null;
+
+    if (isFootball) {
+      if (snap.fb1 > prev.fb1 || snap.fb2 > prev.fb2 || snap.goalsCount > prev.goalsCount) {
+        const latestGoal = (match.footballGoals || [])[match.footballGoals!.length - 1];
+        nextFlash = {
+          kind: 'goal',
+          title: '⚽ GOAL!',
+          subtitle: latestGoal
+            ? `${latestGoal.player} (${latestGoal.minute}) • ${s1} ${snap.fb1}-${snap.fb2} ${s2}`
+            : `${s1} ${snap.fb1} - ${snap.fb2} ${s2}`,
+        };
+      }
+    } else {
+      const tok = String(match.liveBallEvent || lastBall || '').toUpperCase().trim();
+      const scoreDiff = snap.score - prev.score;
+      const wicketIncreased = snap.wickets > prev.wickets;
+      const newBall = snap.balls !== prev.balls || scoreDiff > 0 || wicketIncreased;
+
+      if (wicketIncreased || (newBall && (tok === 'W' || tok.includes('OUT')))) {
+        nextFlash = {
+          kind: 'wicket',
+          title: lang === 'bn' ? '🚨 উইকেট পতন!' : '🚨 WICKET!',
+          subtitle: `${getShortTeamName(match.battingTeam || t1Name, s1)} ${snap.score}/${snap.wickets} (${ovStr})`,
+        };
+      } else if (newBall && (tok === '6' || scoreDiff === 6)) {
+        nextFlash = {
+          kind: 'six',
+          title: lang === 'bn' ? '🔥 ছক্কা! (+৬ রান)' : '🔥 MAXIMUM SIX!',
+          subtitle: `${getShortTeamName(match.battingTeam || t1Name, s1)} ${snap.score}/${snap.wickets} (${ovStr})`,
+        };
+      } else if (newBall && (tok === '4' || scoreDiff === 4)) {
+        nextFlash = {
+          kind: 'four',
+          title: lang === 'bn' ? '⚡ চার! (+৪ রান)' : '⚡ BOUNDARY 4!',
+          subtitle: `${getShortTeamName(match.battingTeam || t1Name, s1)} ${snap.score}/${snap.wickets} (${ovStr})`,
+        };
+      }
+    }
+
+    if (nextFlash) {
+      const id = Date.now();
+      setFlashEvent({ id, ...nextFlash });
+      const timer = window.setTimeout(() => {
+        setFlashEvent((curr) => (curr?.id === id ? null : curr));
+      }, 3600);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    match.id,
+    match.score,
+    match.wickets,
+    match.balls,
+    match.liveBallEvent,
+    match.footballScore1,
+    match.footballScore2,
+    match.footballGoals,
+    match.battingTeam,
+    lastBall,
+    isFootball,
+    eventBannersEnabled,
+    lang,
+    ovStr,
+    s1,
+    s2,
+    t1Name,
+  ]);
 
   // 16:9 Cricfy TV Live Broadcast Graphics Canvas Engine
   useEffect(() => {
@@ -1004,6 +1310,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     e.preventDefault();
     const cleanUrl = streamUrlDraft.trim();
     const cleanChan = channelNameDraft.trim() || 'Cricfy TV HD';
+    saveMatchStreamMemory(match.id, match.team1, match.team2, cleanUrl || undefined, cleanChan);
     onUpdateMatch((prev) => ({
       ...prev,
       liveStreamUrl: cleanUrl || undefined,
@@ -1142,6 +1449,68 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                const next = cycleSpoilerDelay();
+                toast.info(
+                  next === 0
+                    ? (lang === 'bn' ? '⏱ অ্যান্টি-স্পয়লার ডিলে বন্ধ (রিয়েল-টাইম স্কোর)' : '⏱ Spoiler delay OFF (Real-time score)')
+                    : (lang === 'bn' ? `⏱ অ্যান্টি-স্পয়লার ${next} সেকেন্ড স্কোর ডিলে চালু হয়েছে` : `⏱ Anti-spoiler ${next}s score delay enabled`)
+                );
+              }}
+              className={cn(
+                'px-2 py-1 rounded-lg text-[10px] font-mono font-black border cursor-pointer transition-all flex items-center gap-1',
+                spoilerDelaySec > 0
+                  ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+              )}
+              title={
+                lang === 'bn'
+                  ? 'অ্যান্টি-স্পয়লার ডিলে (স্ট্রিমের সাথে স্কোর সিঙ্ক রাখতে 0s / 15s / 30s পরিবর্তন করুন)'
+                  : 'Toggle Anti-Spoiler Score Delay (0s / 15s / 30s)'
+              }
+            >
+              <Clock size={10} />
+              <span>{spoilerDelaySec > 0 ? `-${spoilerDelaySec}s` : '0s'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoPipEnabled((prev) => !prev)}
+              className={cn(
+                'p-1.5 rounded-lg border cursor-pointer transition-all',
+                autoPipEnabled
+                  ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+              )}
+              title={
+                autoPipEnabled
+                  ? (lang === 'bn' ? 'ফ্লোটিং মিনি-টিভি (স্ক্রল PiP) চালু আছে' : 'Floating Mini-TV on scroll ON')
+                  : (lang === 'bn' ? 'ফ্লোটিং মিনি-টিভি চালু করুন' : 'Enable Floating Mini-TV')
+              }
+            >
+              <PictureInPicture2 size={12} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setEventBannersEnabled((prev) => !prev)}
+              className={cn(
+                'p-1.5 rounded-lg border cursor-pointer transition-all',
+                eventBannersEnabled
+                  ? 'bg-amber-500/20 border-amber-400/45 text-amber-300'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+              )}
+              title={
+                eventBannersEnabled
+                  ? (lang === 'bn' ? '4/6/Wicket/Goal ফ্ল্যাশ ব্যানার চালু' : 'Event Flash Banners ON')
+                  : (lang === 'bn' ? 'ইভেন্ট ফ্ল্যাশ ব্যানার বন্ধ' : 'Event Flash Banners OFF')
+              }
+            >
+              <Sparkles size={12} />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowScorebugHud((prev) => !prev)}
               className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 cursor-pointer"
               title={showScorebugHud ? 'Hide TV Scoreboard HUD' : 'Show TV Scoreboard HUD'}
@@ -1261,6 +1630,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                   type="button"
                   onClick={() => {
                     setStreamUrlDraft('');
+                    saveMatchStreamMemory(match.id, match.team1, match.team2, undefined);
                     onUpdateMatch((prev) => ({ ...prev, liveStreamUrl: undefined }));
                     setPlayerMode('graphics');
                     setShowYtSuggestions(true);
@@ -1290,6 +1660,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       onClick={() => {
                         setStreamUrlDraft(ch.streamUrl);
                         setChannelNameDraft(ch.name);
+                        saveMatchStreamMemory(match.id, match.team1, match.team2, ch.streamUrl, ch.name);
                         onUpdateMatch((prev) => ({
                           ...prev,
                           liveStreamUrl: ch.streamUrl,
@@ -1318,11 +1689,49 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         </form>
       )}
 
-      {/* Main 16:9 Live Video / Broadcast Graphics Viewport */}
-      <div
-        ref={stageRef}
-        className="relative w-full aspect-video bg-black overflow-hidden select-none"
-      >
+      {/* Main 16:9 Live Video / Broadcast Graphics Viewport (Supports seamless Floating Mini-TV PiP on Scroll) */}
+      {(() => {
+        const isFloatingMini = Boolean(
+          autoPipEnabled &&
+            isScrolledOut &&
+            !miniDismissed &&
+            !isFullscreen &&
+            !compactHeader &&
+            streamKind !== 'graphics'
+        );
+
+        return (
+          <div ref={viewportSlotRef} className="relative w-full aspect-video bg-black">
+            {isFloatingMini && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/95 border-y border-cyan-500/20 px-4 text-center">
+                <div className="flex items-center gap-1.5 text-xs font-black text-cyan-300">
+                  <PictureInPicture2 size={15} className="animate-pulse" />
+                  <span>
+                    {lang === 'bn'
+                      ? 'ফ্লোটিং মিনি-টিভি নিচে ডান কোনায় চলছে'
+                      : 'Floating Mini-TV playing in bottom corner'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => viewportSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  className="px-3 py-1 rounded-lg bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-400/40 text-cyan-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowUp size={12} />
+                  <span>{lang === 'bn' ? 'এখানে ফিরে আনুন' : 'Restore Here'}</span>
+                </button>
+              </div>
+            )}
+
+            <div
+              ref={stageRef}
+              className={cn(
+                'bg-black overflow-hidden select-none',
+                isFloatingMini
+                  ? 'fixed bottom-3 right-3 z-[250] w-[235px] sm:w-[310px] aspect-video rounded-xl border-2 border-cyan-400/80 shadow-[0_18px_45px_rgba(0,0,0,0.9)]'
+                  : 'relative w-full h-full'
+              )}
+            >
         {streamKind === 'graphics' ? (
           <canvas ref={canvasRef} className="w-full h-full block" />
         ) : streamKind === 'youtube' ? (
@@ -1382,8 +1791,80 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           </div>
         )}
 
+        {/* Mini-TV Corner Controls when Floating */}
+        {isFloatingMini && (
+          <div className="pointer-events-none absolute top-1.5 inset-x-1.5 flex items-center justify-between gap-1 z-30">
+            <div className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-white/15 text-[9px] font-black text-white flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+              <span className="font-mono">
+                {isFootball
+                  ? `${s1} ${match.footballScore1 ?? 0}-${match.footballScore2 ?? 0} ${s2}`
+                  : `${getShortTeamName(match.battingTeam || t1Name, s1)} ${match.score}/${match.wickets}`}
+              </span>
+            </div>
+            <div className="pointer-events-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => viewportSlotRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                className="p-1 rounded bg-slate-950/85 hover:bg-cyan-600 text-white border border-white/15 cursor-pointer"
+                title={lang === 'bn' ? 'উপরে ফিরে যান' : 'Back to Player'}
+              >
+                <ArrowUp size={10} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMuted((prev) => !prev)}
+                className="p-1 rounded bg-slate-950/85 hover:bg-slate-800 text-white border border-white/15 cursor-pointer"
+                title={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? <VolumeX size={10} /> : <Volume2 size={10} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMiniDismissed(true)}
+                className="p-1 rounded bg-rose-950/90 hover:bg-rose-600 text-rose-200 border border-rose-500/40 cursor-pointer"
+                title={lang === 'bn' ? 'মিনি প্লেয়ার বন্ধ করুন' : 'Dismiss Mini-TV'}
+              >
+                <X size={10} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TV Event Flash Popup Banner (4 / 6 / Wicket / Goal) */}
+        {flashEvent && (
+          <div
+            className={cn(
+              'pointer-events-none absolute z-30 left-2.5 right-2.5 flex justify-center animate-bounce',
+              isFloatingMini ? 'bottom-1.5' : 'bottom-3'
+            )}
+          >
+            <div
+              className={cn(
+                'rounded-xl border backdrop-blur-md shadow-2xl px-3 py-1.5 flex items-center gap-2 max-w-full',
+                flashEvent.kind === 'wicket'
+                  ? 'bg-rose-950/92 border-rose-400 text-rose-100'
+                  : flashEvent.kind === 'six'
+                  ? 'bg-amber-950/92 border-amber-400 text-amber-100'
+                  : flashEvent.kind === 'goal'
+                  ? 'bg-blue-950/92 border-cyan-400 text-cyan-100'
+                  : 'bg-emerald-950/92 border-emerald-400 text-emerald-100'
+              )}
+            >
+              <span className={cn('font-black tracking-wide shrink-0', isFloatingMini ? 'text-[10px]' : 'text-xs sm:text-sm')}>
+                {flashEvent.title}
+              </span>
+              {!isFloatingMini && (
+                <span className="text-[10px] sm:text-xs font-mono font-bold text-white/90 truncate border-l border-white/20 pl-2">
+                  {flashEvent.subtitle}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Top-Left & Top-Right Broadcast Channel Watermark */}
-        {showScorebugHud && (
+        {showScorebugHud && !isFloatingMini && (
           <div className="pointer-events-none absolute top-2.5 inset-x-3 flex items-center justify-between gap-2 z-20">
             <div className="flex items-center gap-1.5">
               <button
@@ -1401,6 +1882,8 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                     ? lang === 'bn'
                       ? 'সিঙ্ক হচ্ছে...'
                       : 'SYNCING...'
+                    : spoilerDelaySec > 0
+                    ? `-${spoilerDelaySec}s`
                     : 'HD LIVE'}
                 </span>
               </button>
@@ -1436,7 +1919,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         )}
 
         {/* Bottom Authentic TV Broadcast Scorebug HUD */}
-        {showScorebugHud && (
+        {showScorebugHud && !isFloatingMini && (
           <div className="pointer-events-none absolute bottom-2.5 inset-x-2.5 sm:inset-x-4 z-20 space-y-1">
             <div className="rounded-xl bg-slate-950/88 backdrop-blur-md border border-white/15 shadow-[0_8px_25px_rgba(0,0,0,0.75)] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
               {isFootball ? (
@@ -1507,7 +1990,10 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
             )}
           </div>
         )}
-      </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* YouTube Live Match Suggestions Strip for Current Teams */}
       <div className="border-t border-white/10 bg-slate-900/95 px-3 py-2.5 space-y-2">
@@ -1543,6 +2029,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
             <button
               type="button"
               onClick={() => {
+                failedStreamUrlsRef.current.clear();
                 setShowYtSuggestions(true);
                 fetchYouTubeLiveSuggestions(true);
               }}
@@ -1600,8 +2087,10 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       key={item.videoId}
                       type="button"
                       onClick={() => {
+                        failedStreamUrlsRef.current.delete(item.watchUrl);
                         setStreamUrlDraft(item.watchUrl);
                         setChannelNameDraft(item.channelName);
+                        saveMatchStreamMemory(match.id, match.team1, match.team2, item.watchUrl, item.channelName);
                         onUpdateMatch((prev) => ({
                           ...prev,
                           liveStreamUrl: item.watchUrl,

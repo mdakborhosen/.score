@@ -5249,13 +5249,37 @@ export default function App() {
     return liveDisplayableMatches;
   }, [liveDisplayableMatches]);
 
-  // Auto-swipe every 10 seconds state (default false / OFF as configured in Single Match View)
-  const [isAutoSwipeEnabled, setIsAutoSwipeEnabled] = useState(false);
+  // Auto-swipe every 10 seconds state (persisted in localStorage, default false / OFF)
+  const [isAutoSwipeEnabled, setIsAutoSwipeEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('score_auto_swipe_enabled_v1');
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+    } catch {}
+    return false;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('score_auto_swipe_enabled_v1', String(isAutoSwipeEnabled));
+    } catch {}
+  }, [isAutoSwipeEnabled]);
+
   const [swipeDirection, setSwipeDirection] = useState<'left' | 'right'>('right');
   const [autoSwipeProgress, setAutoSwipeProgress] = useState(0);
 
-  // View mode for top live matches: 'single' (expanded single match by default) vs 'lineup' (3 matches per row)
-  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'single'>('single');
+  // View mode for top live matches (persisted in localStorage, default 'single')
+  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'single'>(() => {
+    try {
+      const saved = localStorage.getItem('score_match_view_mode_v1');
+      if (saved === 'lineup' || saved === 'single') return saved;
+    } catch {}
+    return 'single';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('score_match_view_mode_v1', matchLineupView);
+    } catch {}
+  }, [matchLineupView]);
   const matchLineupViewRef = useRef<'lineup' | 'single'>(matchLineupView);
   matchLineupViewRef.current = matchLineupView;
   const [lineupPageIndex, setLineupPageIndex] = useState<number>(0);

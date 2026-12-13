@@ -155,7 +155,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   const [expandedPlayerKey, setExpandedPlayerKey] = useState<string | null>(null);
   const [showPerformanceSummary, setShowPerformanceSummary] = useState(false);
   const [showWicketAnalysis, setShowWicketAnalysis] = useState(false);
-  const [showCricfyTv, setShowCricfyTv] = useState(false);
+  const [showCricfyTv, setShowCricfyTv] = useState(true);
   const [showCommentaryH2H, setShowCommentaryH2H] = useState(false);
 
   // Inline editors state

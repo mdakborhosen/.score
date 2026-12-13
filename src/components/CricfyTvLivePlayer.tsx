@@ -175,8 +175,8 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [playerMode, setPlayerMode] = useState<'graphics' | 'stream'>(
     match.liveStreamUrl?.trim() ? 'stream' : 'graphics'
   );
-  const [showScorebugHud, setShowScorebugHud] = useState(true);
-  const [isMuted, setIsMuted] = useState(true);
+  const [showScorebugHud, setShowScorebugHud] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamUrlDraft, setStreamUrlDraft] = useState(match.liveStreamUrl || '');
@@ -458,6 +458,20 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
               else p.unMute();
               p.playVideo();
               inspectLiveMetrics(p);
+              // Fallback if browser autoplay policy blocks unmuted playback on fresh page load
+              if (!isMutedRef.current) {
+                window.setTimeout(() => {
+                  if (cancelled) return;
+                  try {
+                    const st = p.getPlayerState?.();
+                    if (st === -1 || st === 2 || st === 5) {
+                      p.mute();
+                      setIsMuted(true);
+                      p.playVideo();
+                    }
+                  } catch {}
+                }, 1600);
+              }
             } catch {}
           },
           onStateChange: (ev) => {
@@ -606,10 +620,20 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     video.addEventListener('playing', onPlaying);
     video.addEventListener('pause', onPause);
 
+    const tryPlayVideoWithUnmuteFallback = () => {
+      video.play().catch((err) => {
+        if (err?.name === 'NotAllowedError' && !video.muted) {
+          video.muted = true;
+          setIsMuted(true);
+          video.play().catch(() => {});
+        }
+      });
+    };
+
     if (streamKind === 'hls') {
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = activeStreamUrl;
-        video.play().catch(() => {});
+        tryPlayVideoWithUnmuteFallback();
       } else if (Hls.isSupported()) {
         hls = new Hls({
           enableWorker: true,
@@ -623,7 +647,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         hls.loadSource(activeStreamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          video.play().catch(() => {});
+          tryPlayVideoWithUnmuteFallback();
         });
         hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (data.fatal) {
@@ -645,7 +669,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
       }
     } else if (streamKind === 'video') {
       video.src = activeStreamUrl;
-      video.play().catch(() => {});
+      tryPlayVideoWithUnmuteFallback();
     }
 
     const syncInterval = window.setInterval(() => {

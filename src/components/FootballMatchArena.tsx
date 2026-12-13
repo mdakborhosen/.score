@@ -62,7 +62,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
 
   const [isEditingVenue, setIsEditingVenue] = useState(false);
   const [venueInput, setVenueInput] = useState(match.footballVenue || '');
-  const [showCricfyTv, setShowCricfyTv] = useState(false);
+  const [showCricfyTv, setShowCricfyTv] = useState(true);
   const [showInsights, setShowInsights] = useState(false);
 
   const score1 = match.footballScore1 ?? 0;

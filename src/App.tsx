@@ -5249,13 +5249,13 @@ export default function App() {
     return liveDisplayableMatches;
   }, [liveDisplayableMatches]);
 
-  // Auto-swipe every 10 seconds state (default true: switches rows every 10s in 3-match lineup view, and switches match-by-match every 10s in single view)
-  const [isAutoSwipeEnabled, setIsAutoSwipeEnabled] = useState(true);
+  // Auto-swipe every 10 seconds state (default false / OFF as configured in Single Match View)
+  const [isAutoSwipeEnabled, setIsAutoSwipeEnabled] = useState(false);
   const [swipeDirection, setSwipeDirection] = useState<'left' | 'right'>('right');
   const [autoSwipeProgress, setAutoSwipeProgress] = useState(0);
 
-  // View mode for top live matches: 'lineup' (3 matches per row: Row 1, Row 2, Row 3...) vs 'single' (expanded single match)
-  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'single'>('lineup');
+  // View mode for top live matches: 'single' (expanded single match by default) vs 'lineup' (3 matches per row)
+  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'single'>('single');
   const matchLineupViewRef = useRef<'lineup' | 'single'>(matchLineupView);
   matchLineupViewRef.current = matchLineupView;
   const [lineupPageIndex, setLineupPageIndex] = useState<number>(0);

@@ -280,8 +280,8 @@ export function parseClientCricketHtml(
             if (!mObj || typeof mObj !== 'object') continue;
             if (!crexTeam1Fkey && mObj.team1?.fkey) crexTeam1Fkey = String(mObj.team1.fkey).replace(/^t_/, '');
             if (!crexTeam2Fkey && mObj.team2?.fkey) crexTeam2Fkey = String(mObj.team2.fkey).replace(/^t_/, '');
-            if (typeof mObj.s === 'number' && crexStatusCode === undefined) crexStatusCode = mObj.s;
-            if (typeof mObj.ft === 'number' && crexFormatCode === undefined) crexFormatCode = mObj.ft;
+            if (mObj.s !== undefined && mObj.s !== null && !isNaN(Number(mObj.s)) && crexStatusCode === undefined) crexStatusCode = Number(mObj.s);
+            if (mObj.ft !== undefined && mObj.ft !== null && !isNaN(Number(mObj.ft)) && crexFormatCode === undefined) crexFormatCode = Number(mObj.ft);
             const rawSt = mObj.t ?? mObj.start_time ?? mObj.dateTimeGMT ?? mObj.startTime ?? mObj.st;
             if (rawSt && !matchStartTimeIso) {
               const stNum = Number(rawSt);
@@ -349,7 +349,8 @@ export function parseClientCricketHtml(
         const r2 = parseInt(String(sv.run2 ?? '').replace(/\D/g, ''), 10) || 0;
         const b1 = parseInt(String(sv.ball1 ?? '').replace(/\D/g, ''), 10) || 0;
         const b2 = parseInt(String(sv.ball2 ?? '').replace(/\D/g, ''), 10) || 0;
-        const innFlag = Number(sv.inning) === 2 || sv.secondHalf === true ? 1000000 : 0;
+        const innNum = Number(sv.inning) || (sv.secondHalf === true ? 2 : 1);
+        const innFlag = innNum >= 2 ? 1000000 * innNum : 0;
         const loLen = Array.isArray(sv.lastovers) ? sv.lastovers.length : 0;
         return innFlag + totalBalls * 1000 + totalScore * 10 + (r1 + r2 + b1 + b2) + loLen;
       };
@@ -373,11 +374,20 @@ export function parseClientCricketHtml(
       else if (crexFormatCode === 4) { format = '10'; maxOvers = 10; }
       else if (crexFormatCode === 5) { format = '100'; maxOvers = 20; }
 
-      if (sv3 && typeof sv3.mt === 'string') {
+      if (sv3 && typeof sv3.mt === 'string' && sv3.mt.trim()) {
         const mtUp = sv3.mt.toUpperCase();
-        if (mtUp.includes('T10') || mtUp === '10') { format = '10'; maxOvers = 10; }
+        if (mtUp.includes('TEST') || mtUp === 'FC') { format = 'test'; maxOvers = 90; }
+        else if (mtUp.includes('T10') || mtUp === '10') { format = '10'; maxOvers = 10; }
         else if (mtUp.includes('ODI') || mtUp === '50') { format = '50'; maxOvers = 50; }
         else if (mtUp.includes('100')) { format = '100'; maxOvers = 20; }
+      } else if (crexFormatCode === undefined) {
+        const headerCtx = `${doc.querySelector('title')?.textContent || ''} ${targetUrl}`;
+        if (/\b(?:t10|10\s*overs?|super\s*60)\b/i.test(headerCtx)) { format = '10'; maxOvers = 10; }
+        else if (/\b(?:odi|50\s*overs?|one\s*day)\b/i.test(headerCtx)) { format = '50'; maxOvers = 50; }
+        else if (/\b(?:100-ball|the\s*hundred)\b/i.test(headerCtx)) { format = '100'; maxOvers = 20; }
+        else if (/\b(?:\d+(?:st|nd|rd|th)\s+test|test\s+match|test\s+series|sheffield\s+shield|ranji\s+trophy|county\s+championship)\b/i.test(headerCtx)) {
+          format = 'test'; maxOvers = 90;
+        }
       }
       const bpo = format === '100' ? 5 : 6;
 
@@ -883,9 +893,25 @@ export function parseClientCricketHtml(
           }
         }
 
-        if (inns.length >= 2 && inns[0].started) {
-          firstInningsScore = inns[0].innFmt;
-          if (inns[0].innR > 0) target = inns[0].innR + 1;
+        const prevOpponentInn = [...inns]
+          .reverse()
+          .find((x: any) => x.isT1 !== activeInn.isT1 && x.started && x.innFmt);
+        const sv3ExplicitTarget =
+          sv3?.target !== undefined && sv3?.target !== null && Number(sv3.target) > 0
+            ? parseInt(String(sv3.target), 10)
+            : undefined;
+        if (sv3ExplicitTarget && !isNaN(sv3ExplicitTarget)) {
+          target = sv3ExplicitTarget;
+        } else if (inns.length === 2 && inns[0].started && inns[0].innR > 0) {
+          target = inns[0].innR + 1;
+        }
+        if (inns.length >= 2 && (prevOpponentInn || inns[0])?.started) {
+          firstInningsScore = (prevOpponentInn || inns[0]).innFmt;
+        }
+        if (!statusText) {
+          const domResultBox = doc.querySelector('.result-box, .final-result, .m-result');
+          const domResTxt = (domResultBox?.textContent || '').replace(/\s+/g, ' ').trim();
+          if (domResTxt && domResTxt.length > 3) statusText = domResTxt;
         }
         battingTeam = activeInn.isT1 ? team1 : team2;
         bowlingTeam = activeInn.isT1 ? team2 : team1;
@@ -1940,14 +1966,39 @@ export async function fetchLiveMatchDirectClient(
     return null;
   }
 
-  const isCrex = lower.includes('crex.com');
-  const crexScorecardUrl = isCrex && /\/live(?:[/?#]|$)/i.test(targetUrl)
-    ? targetUrl.replace(/\/live([/?#]|$)/i, '/scorecard$1')
-    : undefined;
+  const isCrex = /crex\.(?:com|live)/i.test(lower);
+  let primaryFetchUrl = targetUrl;
+  let crexScorecardUrl: string | undefined;
+  let swappedScorecardInput = false;
+
+  if (isCrex) {
+    const cleanCrex = targetUrl.split('?')[0].replace(/\/+$/, '');
+    if (/\/scoreboard\//i.test(cleanCrex)) {
+      const tabMatch = cleanCrex.match(
+        /^(.*\/scoreboard\/[^/]+\/[^/]+)\/(?:live|match-scorecard|scorecard|match-info|info|commentary|squads|match-squads|stats|overs|highlights)(\/.*)?$/i
+      );
+      if (tabMatch) {
+        primaryFetchUrl = `${tabMatch[1]}/live${tabMatch[2] || ''}`;
+        crexScorecardUrl = `${tabMatch[1]}/scorecard${tabMatch[2] || ''}`;
+      } else {
+        const base = cleanCrex.replace(/\/(?:live|match-scorecard|scorecard|match-info|info|commentary|squads|match-squads)\/?$/i, '');
+        primaryFetchUrl = `${base}/live`;
+        crexScorecardUrl = `${base}/scorecard`;
+      }
+      swappedScorecardInput = /\/(?:scorecard|match-scorecard)(?:\/|$)/i.test(cleanCrex);
+    } else if (/\/cricket-live-score\//i.test(cleanCrex)) {
+      const base = cleanCrex.replace(/\/(?:live|match-scorecard|scorecard|match-info|info|commentary|squads|match-squads)\/?$/i, '');
+      primaryFetchUrl = base;
+      crexScorecardUrl = `${base}/match-scorecard`;
+      swappedScorecardInput = /\/(?:match-scorecard|scorecard)\/?$/i.test(cleanCrex);
+    }
+  }
 
   const [html, scHtml] = await Promise.all([
-    fetchWithCorsProxy(targetUrl, 7000),
-    crexScorecardUrl ? fetchWithCorsProxy(crexScorecardUrl, 6000) : Promise.resolve(null),
+    fetchWithCorsProxy(swappedScorecardInput ? primaryFetchUrl : targetUrl, 7000),
+    crexScorecardUrl
+      ? fetchWithCorsProxy(swappedScorecardInput ? targetUrl : crexScorecardUrl, 6000)
+      : Promise.resolve(null),
   ]);
 
   if (html || scHtml) {

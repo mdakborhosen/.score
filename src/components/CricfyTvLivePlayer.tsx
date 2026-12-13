@@ -46,6 +46,82 @@ interface CricfyTvLivePlayerProps {
 
 type StreamKind = 'graphics' | 'hls' | 'video' | 'youtube' | 'iframe';
 
+interface YTPlayerInstance {
+  destroy: () => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  mute: () => void;
+  unMute: () => void;
+  isMuted: () => boolean;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  getPlayerState: () => number;
+  getVideoData?: () => { video_id?: string; title?: string; isLive?: boolean };
+  getIframe?: () => HTMLIFrameElement;
+}
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        element: HTMLElement | string,
+        options: {
+          videoId: string;
+          host?: string;
+          width?: string | number;
+          height?: string | number;
+          playerVars?: Record<string, string | number>;
+          events?: {
+            onReady?: (event: { target: YTPlayerInstance }) => void;
+            onStateChange?: (event: { target: YTPlayerInstance; data: number }) => void;
+            onError?: (event: { target: YTPlayerInstance; data: number }) => void;
+          };
+        }
+      ) => YTPlayerInstance;
+      PlayerState?: {
+        UNSTARTED: number;
+        ENDED: number;
+        PLAYING: number;
+        PAUSED: number;
+        BUFFERING: number;
+        CUED: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+let ytApiPromise: Promise<void> | null = null;
+function loadYouTubeIframeApi(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise<void>((resolve) => {
+    const existing = document.querySelector('script[src*="youtube.com/iframe_api"]');
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === 'function') prevReady();
+      resolve();
+    };
+    if (!existing) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      document.head.appendChild(script);
+    } else {
+      const checkInterval = window.setInterval(() => {
+        if (window.YT && window.YT.Player) {
+          window.clearInterval(checkInterval);
+          resolve();
+        }
+      }, 100);
+    }
+  });
+  return ytApiPromise;
+}
+
 function detectStreamKind(url?: string): StreamKind {
   const clean = (url || '').trim();
   if (!clean) return 'graphics';
@@ -65,26 +141,25 @@ function detectStreamKind(url?: string): StreamKind {
   return 'graphics';
 }
 
-function toYouTubeEmbedUrl(url: string): string {
+function extractYouTubeVideoId(url: string): string | null {
   try {
     const u = new URL(url);
     let vid = '';
     if (u.hostname.includes('youtu.be')) {
-      vid = u.pathname.replace(/^\//, '');
+      vid = u.pathname.replace(/^\//, '').split('/')[0] || '';
     } else if (u.pathname.includes('/live/')) {
       vid = u.pathname.split('/live/')[1]?.split('/')[0] || '';
     } else if (u.pathname.includes('/shorts/')) {
       vid = u.pathname.split('/shorts/')[1]?.split('/')[0] || '';
     } else if (u.pathname.includes('/embed/')) {
-      return url.includes('autoplay=') ? url : `${url}${url.includes('?') ? '&' : '?'}autoplay=1&playsinline=1&rel=0`;
+      vid = u.pathname.split('/embed/')[1]?.split('/')[0] || '';
     } else {
       vid = u.searchParams.get('v') || '';
     }
-    if (vid) {
-      return `https://www.youtube.com/embed/${vid}?autoplay=1&playsinline=1&rel=0`;
-    }
-  } catch {}
-  return url;
+    return vid || null;
+  } catch {
+    return null;
+  }
 }
 
 export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
@@ -124,9 +199,20 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     return [];
   });
 
+  const [isStreamBuffering, setIsStreamBuffering] = useState(false);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ytHostRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const ytWasBufferingRef = useRef(false);
+  const ytInitialDurationRef = useRef<number | null>(null);
+  const ytIsLiveDetectedRef = useRef(false);
+  const videoWasBufferingRef = useRef(false);
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
 
   useEffect(() => {
     setStreamUrlDraft(match.liveStreamUrl || '');
@@ -188,13 +274,297 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     return detectStreamKind(activeStreamUrl);
   }, [playerMode, activeStreamUrl]);
 
-  // Attach HLS.js or native <video> playback when in stream mode
+  const activeYouTubeVideoId = useMemo(() => {
+    if (streamKind !== 'youtube') return null;
+    return extractYouTubeVideoId(activeStreamUrl);
+  }, [streamKind, activeStreamUrl]);
+
+  const activeSuggestionIsLive = useMemo(() => {
+    if (!activeStreamUrl) return false;
+    if (activeStreamUrl.toLowerCase().includes('/live/')) return true;
+    if (activeYouTubeVideoId) {
+      const matched = ytSuggestions.find((s) => s.videoId === activeYouTubeVideoId);
+      if (matched?.isLive) return true;
+    }
+    return false;
+  }, [activeStreamUrl, activeYouTubeVideoId, ytSuggestions]);
+
+  const activeSuggestionIsLiveRef = useRef(activeSuggestionIsLive);
+  activeSuggestionIsLiveRef.current = activeSuggestionIsLive;
+
+  const seekStreamToLiveEdge = (forcePlay = true, onlyIfPausedOrBehind = false) => {
+    if (streamKind === 'youtube' && ytPlayerRef.current) {
+      const player = ytPlayerRef.current;
+      try {
+        const dur = player.getDuration?.() || 0;
+        const cur = player.getCurrentTime?.() || 0;
+        const state = player.getPlayerState?.();
+        const isLiveStream =
+          ytIsLiveDetectedRef.current ||
+          activeSuggestionIsLiveRef.current ||
+          Boolean(player.getVideoData?.()?.isLive);
+        if (onlyIfPausedOrBehind) {
+          if (isLiveStream && dur > 0 && dur - cur > 3.5) {
+            player.seekTo(dur, true);
+          }
+          if (forcePlay && state !== 1) {
+            player.playVideo();
+          }
+          return;
+        }
+        if (isLiveStream && dur > 0) {
+          player.seekTo(dur, true);
+        }
+        if (forcePlay) {
+          player.playVideo();
+        }
+      } catch {}
+      return;
+    }
+
+    const video = videoRef.current;
+    if ((streamKind === 'hls' || streamKind === 'video') && video) {
+      try {
+        let liveEdge: number | null = null;
+        if (hlsRef.current && typeof hlsRef.current.liveSyncPosition === 'number') {
+          liveEdge = hlsRef.current.liveSyncPosition;
+        } else if (video.seekable && video.seekable.length > 0 && !Number.isFinite(video.duration)) {
+          liveEdge = video.seekable.end(video.seekable.length - 1);
+        }
+        if (liveEdge !== null) {
+          if (!onlyIfPausedOrBehind || liveEdge - video.currentTime > 3.0) {
+            video.currentTime = liveEdge;
+          }
+        }
+        if (forcePlay && (!onlyIfPausedOrBehind || video.paused)) {
+          video.play().catch(() => {});
+        }
+      } catch {}
+    }
+  };
+
+  // Mount & manage YouTube IFrame Player API with zero tap-controls & auto live-edge recovery after buffering
+  useEffect(() => {
+    if (streamKind !== 'youtube' || !activeYouTubeVideoId) {
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {}
+        ytPlayerRef.current = null;
+      }
+      if (ytHostRef.current) {
+        ytHostRef.current.innerHTML = '';
+      }
+      setIsStreamBuffering(false);
+      return;
+    }
+
+    let cancelled = false;
+    let syncTimer: number | null = null;
+    let bufferingStartMs = 0;
+
+    ytWasBufferingRef.current = false;
+    ytInitialDurationRef.current = null;
+    ytIsLiveDetectedRef.current = activeSuggestionIsLiveRef.current;
+    setStreamError(null);
+    setIsStreamBuffering(true);
+
+    loadYouTubeIframeApi().then(() => {
+      if (cancelled || !ytHostRef.current || !window.YT?.Player) return;
+
+      ytHostRef.current.innerHTML = '';
+      const mountNode = document.createElement('div');
+      mountNode.style.width = '100%';
+      mountNode.style.height = '100%';
+      ytHostRef.current.appendChild(mountNode);
+
+      const jumpLiveIfBehind = (player: YTPlayerInstance, maxLagSec: number) => {
+        try {
+          const dur = player.getDuration?.() || 0;
+          const cur = player.getCurrentTime?.() || 0;
+          if (ytInitialDurationRef.current === null && dur > 0) {
+            ytInitialDurationRef.current = dur;
+          } else if (
+            ytInitialDurationRef.current !== null &&
+            dur - ytInitialDurationRef.current >= 1.0
+          ) {
+            ytIsLiveDetectedRef.current = true;
+          }
+          if (player.getVideoData?.()?.isLive) {
+            ytIsLiveDetectedRef.current = true;
+          }
+          const isLive = ytIsLiveDetectedRef.current || activeSuggestionIsLiveRef.current;
+          if (isLive && dur > 0 && dur - cur > maxLagSec) {
+            player.seekTo(dur, true);
+          }
+        } catch {}
+      };
+
+      const player = new window.YT.Player(mountNode, {
+        videoId: activeYouTubeVideoId,
+        host: 'https://www.youtube.com',
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          mute: isMutedRef.current ? 1 : 0,
+          origin: typeof window !== 'undefined' ? window.location.origin : '',
+        },
+        events: {
+          onReady: (ev) => {
+            if (cancelled) return;
+            const p = ev.target;
+            ytPlayerRef.current = p;
+            try {
+              const iframe = p.getIframe?.();
+              if (iframe) {
+                iframe.style.pointerEvents = 'none';
+                iframe.setAttribute('tabindex', '-1');
+              }
+              if (isMutedRef.current) p.mute();
+              else p.unMute();
+              p.playVideo();
+              const d = p.getDuration?.() || 0;
+              if (d > 0) ytInitialDurationRef.current = d;
+              if (p.getVideoData?.()?.isLive) ytIsLiveDetectedRef.current = true;
+              jumpLiveIfBehind(p, 2.5);
+            } catch {}
+          },
+          onStateChange: (ev) => {
+            if (cancelled) return;
+            const p = ev.target;
+            const state = ev.data;
+            // 3 = BUFFERING, 1 = PLAYING, 2 = PAUSED
+            if (state === 3) {
+              ytWasBufferingRef.current = true;
+              if (!bufferingStartMs) bufferingStartMs = Date.now();
+              setIsStreamBuffering(true);
+            } else if (state === 1) {
+              bufferingStartMs = 0;
+              setIsStreamBuffering(false);
+              if (ytWasBufferingRef.current) {
+                ytWasBufferingRef.current = false;
+                jumpLiveIfBehind(p, 1.8);
+              } else {
+                jumpLiveIfBehind(p, 4.0);
+              }
+            } else if (state === 2) {
+              // Prevent accidental pause — keep broadcast playing at live edge
+              try {
+                jumpLiveIfBehind(p, 1.5);
+                p.playVideo();
+              } catch {}
+            } else if (state === -1 || state === 5) {
+              try {
+                p.playVideo();
+              } catch {}
+            }
+          },
+          onError: () => {
+            if (cancelled) return;
+            setIsStreamBuffering(false);
+            setStreamError(
+              lang === 'bn'
+                ? 'এই ইউটিউব ভিডিওটি অ্যাপের ভেতর এম্বেড করার অনুমতি দিচ্ছে না। অন্য একটি লাইভ সাজেশন বেছে নিন।'
+                : 'This YouTube stream cannot be embedded. Please choose another live suggestion.'
+            );
+          },
+        },
+      });
+
+      ytPlayerRef.current = player;
+
+      // Continuous live-edge watchdog: drops buffered lag & recovers stalled buffering to latest live
+      syncTimer = window.setInterval(() => {
+        if (cancelled || !ytPlayerRef.current) return;
+        const p = ytPlayerRef.current;
+        try {
+          const st = p.getPlayerState?.();
+          if (st === 3 && bufferingStartMs && Date.now() - bufferingStartMs > 4000) {
+            bufferingStartMs = Date.now();
+            jumpLiveIfBehind(p, 0.5);
+            p.playVideo();
+          } else if (st === 1) {
+            jumpLiveIfBehind(p, 4.0);
+          } else if (st === 2) {
+            jumpLiveIfBehind(p, 1.5);
+            p.playVideo();
+          }
+        } catch {}
+      }, 2000);
+    });
+
+    return () => {
+      cancelled = true;
+      if (syncTimer !== null) window.clearInterval(syncTimer);
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {}
+        ytPlayerRef.current = null;
+      }
+      if (ytHostRef.current) {
+        ytHostRef.current.innerHTML = '';
+      }
+      setIsStreamBuffering(false);
+    };
+  }, [streamKind, activeYouTubeVideoId, lang]);
+
+  // Attach HLS.js or native <video> playback with low-latency live-edge catch-up after buffering
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || (streamKind !== 'hls' && streamKind !== 'video')) return;
+    if (!video || (streamKind !== 'hls' && streamKind !== 'video')) {
+      hlsRef.current = null;
+      return;
+    }
 
     setStreamError(null);
+    setIsStreamBuffering(true);
+    videoWasBufferingRef.current = false;
     let hls: Hls | null = null;
+
+    const snapVideoToLiveEdge = (minLagSec: number) => {
+      try {
+        if (hls && typeof hls.liveSyncPosition === 'number') {
+          if (hls.liveSyncPosition - video.currentTime > minLagSec) {
+            video.currentTime = hls.liveSyncPosition;
+          }
+        } else if (video.seekable && video.seekable.length > 0 && !Number.isFinite(video.duration)) {
+          const liveEnd = video.seekable.end(video.seekable.length - 1);
+          if (liveEnd - video.currentTime > minLagSec) {
+            video.currentTime = liveEnd;
+          }
+        }
+      } catch {}
+    };
+
+    const onWaiting = () => {
+      videoWasBufferingRef.current = true;
+      setIsStreamBuffering(true);
+    };
+    const onPlaying = () => {
+      setIsStreamBuffering(false);
+      if (videoWasBufferingRef.current) {
+        videoWasBufferingRef.current = false;
+        snapVideoToLiveEdge(1.5);
+      }
+    };
+    const onPause = () => {
+      snapVideoToLiveEdge(1.5);
+      video.play().catch(() => {});
+    };
+
+    video.addEventListener('waiting', onWaiting);
+    video.addEventListener('stalled', onWaiting);
+    video.addEventListener('playing', onPlaying);
+    video.addEventListener('pause', onPause);
 
     if (streamKind === 'hls') {
       if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -204,7 +574,12 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         hls = new Hls({
           enableWorker: true,
           lowLatencyMode: true,
+          liveSyncDurationCount: 1,
+          liveMaxLatencyDurationCount: 2.5,
+          maxLiveSyncPlaybackRate: 1.5,
+          backBufferLength: 0,
         });
+        hlsRef.current = hls;
         hls.loadSource(activeStreamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -212,6 +587,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         });
         hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (data.fatal) {
+            setIsStreamBuffering(false);
             setStreamError(
               lang === 'bn'
                 ? 'স্ট্রিমটি লোড করা যায়নি (CORS বা লিংক অফলাইন হতে পারে)। নিচের লাইভ গ্রাফিক্স মোড চালু রাখা হয়েছে।'
@@ -220,6 +596,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           }
         });
       } else {
+        setIsStreamBuffering(false);
         setStreamError(
           lang === 'bn'
             ? 'এই ব্রাউজারে HLS (.m3u8) সাপোর্ট নেই'
@@ -231,17 +608,37 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
       video.play().catch(() => {});
     }
 
+    const syncInterval = window.setInterval(() => {
+      snapVideoToLiveEdge(3.0);
+      if (video.paused) {
+        video.play().catch(() => {});
+      }
+    }, 2000);
+
     return () => {
+      window.clearInterval(syncInterval);
+      video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('stalled', onWaiting);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('pause', onPause);
       if (hls) {
         hls.destroy();
       }
+      hlsRef.current = null;
+      setIsStreamBuffering(false);
     };
   }, [activeStreamUrl, streamKind, lang]);
 
-  // Sync mute state on video element
+  // Sync mute state on video & YouTube player
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.muted = isMuted;
+    }
+    if (ytPlayerRef.current) {
+      try {
+        if (isMuted) ytPlayerRef.current.mute();
+        else ytPlayerRef.current.unMute();
+      } catch {}
     }
   }, [isMuted, streamKind]);
 
@@ -857,12 +1254,9 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         {streamKind === 'graphics' ? (
           <canvas ref={canvasRef} className="w-full h-full block" />
         ) : streamKind === 'youtube' ? (
-          <iframe
-            src={toYouTubeEmbedUrl(activeStreamUrl)}
-            title={`${s1} vs ${s2} Live`}
-            className="w-full h-full border-0"
-            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-            allowFullScreen
+          <div
+            ref={ytHostRef}
+            className="w-full h-full pointer-events-none [&>iframe]:w-full [&>iframe]:h-full [&>iframe]:pointer-events-none"
           />
         ) : streamKind === 'iframe' ? (
           <iframe
@@ -875,11 +1269,28 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         ) : (
           <video
             ref={videoRef}
-            className="w-full h-full object-contain bg-black"
+            className="w-full h-full object-contain bg-black pointer-events-none"
             playsInline
             autoPlay
-            controls
+            controls={false}
             muted={isMuted}
+          />
+        )}
+
+        {/* Transparent Click-Shield: prevents tapping video from revealing YouTube/native pause & seekbar overlays */}
+        {(streamKind === 'youtube' || streamKind === 'hls' || streamKind === 'video') && (
+          <div
+            className="absolute inset-0 z-10 cursor-default"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              seekStreamToLiveEdge(true, true);
+            }}
+            onDoubleClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onContextMenu={(e) => e.preventDefault()}
           />
         )}
 
@@ -902,14 +1313,39 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         {/* Top-Left & Top-Right Broadcast Channel Watermark */}
         {showScorebugHud && (
           <div className="pointer-events-none absolute top-2.5 inset-x-3 flex items-center justify-between gap-2 z-20">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 backdrop-blur-md border border-white/15 shadow-lg">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-[10px] sm:text-xs font-black tracking-wider text-white">
-                CRICFY TV
-              </span>
-              <span className="text-[9px] font-mono font-bold text-amber-300 border-l border-white/20 pl-1.5">
-                HD LIVE
-              </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => seekStreamToLiveEdge(true)}
+                className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 backdrop-blur-md border border-white/15 shadow-lg cursor-pointer hover:border-rose-400/50 transition-colors"
+                title={lang === 'bn' ? 'সর্বশেষ লাইভে সিঙ্ক করুন' : 'Sync to Latest Live'}
+              >
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <span className="text-[10px] sm:text-xs font-black tracking-wider text-white">
+                  CRICFY TV
+                </span>
+                <span className="text-[9px] font-mono font-bold text-amber-300 border-l border-white/20 pl-1.5">
+                  {isStreamBuffering
+                    ? lang === 'bn'
+                      ? 'সিঙ্ক হচ্ছে...'
+                      : 'SYNCING...'
+                    : 'HD LIVE'}
+                </span>
+              </button>
+
+              {streamKind !== 'graphics' && isMuted && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMuted(false);
+                    seekStreamToLiveEdge(true);
+                  }}
+                  className="pointer-events-auto px-2 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-slate-950 text-[10px] font-black flex items-center gap-1 shadow-lg cursor-pointer transition-colors"
+                >
+                  <VolumeX size={11} />
+                  <span>{lang === 'bn' ? 'সাউন্ড চালু' : 'Unmute'}</span>
+                </button>
+              )}
             </div>
 
             {isFootball && (

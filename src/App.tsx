@@ -146,7 +146,14 @@ import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { CricketCelebrationOverlay, CelebrationState, detectCricketCelebration, detectFootballCelebration } from './components/CricketCelebrationOverlay';
 import { DlsCalculatorModal } from './components/DlsCalculatorModal';
 import { TournamentPointsModal } from './components/TournamentPointsModal';
-import { announceCricketBallEvent, requestMatchNotificationPermission } from './lib/voiceCommentary';
+import { CricfyTvLivePlayer } from './components/CricfyTvLivePlayer';
+import {
+  announceCricketBallEvent,
+  requestMatchNotificationPermission,
+  playMatchChime,
+  sendMatchNotification,
+  speakCommentary
+} from './lib/voiceCommentary';
 import { fetchLiveMatchDirectClient, fetchClientFootballLive, extractFootballTeamsFromUrlClient } from './lib/clientLiveMatchSync';
 import { CricketAppStateBackup, uploadBackupToGoogleDrive, getDailyBackupFileName, getTodayDateKey } from './lib/googleDrive';
 import { getCachedAccessToken, signInWithGoogle } from './lib/googleCalendar';
@@ -190,6 +197,7 @@ import { OverScoresManagerModal } from './components/OverScoresManagerModal';
 import { RunRateAnalysis } from './components/RunRateAnalysis';
 import { FootballMatchArena } from './components/FootballMatchArena';
 import { CricketMatchArena } from './components/CricketMatchArena';
+import { MatchQuickActionMenu } from './components/MatchQuickActionMenu';
 import { AiAssistantModal, AiActionPayload, SuggestedMatchItem } from './components/AiAssistantModal';
 
 const STORAGE_KEY = 'cricket-score-master-state';
@@ -1764,7 +1772,8 @@ export default function App() {
     | 'over-scores'
     | 'crex'
     | 'sofascore'
-    | 'betjili365';
+    | 'betjili365'
+    | 'cricfy';
 
   const [isUnifiedMenuOpen, setIsUnifiedMenuOpen] = useState(false);
 
@@ -1805,7 +1814,8 @@ export default function App() {
       'over-scores': 'ওভার স্কোর',
       'crex': 'Crex লাইভ স্কোর',
       'sofascore': 'Sofascore লাইভ স্কোর',
-      'betjili365': 'Betjili365 (BD/BN) API'
+      'betjili365': 'Betjili365 (BD/BN) API',
+      'cricfy': 'Cricfy TV লাইভ ম্যাচ'
     };
     const titlesEn: Record<AppSubPageId, string> = {
       'scorer': 'Scorer',
@@ -1827,7 +1837,8 @@ export default function App() {
       'over-scores': 'Over Scores',
       'crex': 'Crex Live Score',
       'sofascore': 'Sofascore Live Score',
-      'betjili365': 'Betjili365 (BD/BN) API'
+      'betjili365': 'Betjili365 (BD/BN) API',
+      'cricfy': 'Cricfy TV Live Match'
     };
     return lang === 'bn' ? titlesBn[pageId] : titlesEn[pageId];
   }, [lang]);
@@ -5001,6 +5012,7 @@ export default function App() {
 
   // Move any match between Live, Upcoming, and Finished sections
   const moveMatchBetweenSections = useCallback((targetMatchId: string, targetSection: 'live' | 'upcoming' | 'finished') => {
+    let finishedSnapshot: MatchState | null = null;
     setMatches(prev => prev.map(m => {
       if (m.id !== targetMatchId) return m;
       if (targetSection === 'live') {
@@ -5012,13 +5024,14 @@ export default function App() {
           finishedAt: undefined
         };
       } else if (targetSection === 'finished') {
-        return {
+        finishedSnapshot = {
           ...m,
           sectionOverride: 'finished',
           isUpcoming: false,
           isFinished: true,
           finishedAt: m.finishedAt || Date.now()
         };
+        return finishedSnapshot;
       } else {
         const defaultFuture = new Date(Date.now() + 2 * 3600 * 1000);
         const defaultIso = m.matchStartTimeIso || defaultFuture.toISOString();
@@ -5043,11 +5056,22 @@ export default function App() {
       setCurrentMatchId(targetMatchId);
       toast.success(lang === 'bn' ? 'ম্যাচটি লাইভ সেকশনে নেওয়া হয়েছে' : 'Match moved to Live section');
     } else if (targetSection === 'finished') {
-      toast.success(lang === 'bn' ? 'ম্যাচটি ফিনিশ (সমাপ্ত) সেকশনে নেওয়া হয়েছে (২ ঘন্টা পর অটো-ডিলিট হবে)' : 'Match moved to Finished section (Auto-deletes after 2 hours)');
+      if (finishedSnapshot) {
+        const snap = finishedSnapshot;
+        setSavedSlipCards(prevCards => {
+          const { updatedCards, hasChanges } = syncAllSlipCardsWithMatches(prevCards, [snap]);
+          return hasChanges ? updatedCards : prevCards;
+        });
+      }
+      toast.success(lang === 'bn' ? 'ম্যাচটি ফিনিশ (সমাপ্ত) সেকশনে নেওয়া হয়েছে ও স্লিপ আপডেট হয়েছে' : 'Match finished & linked Bet Slips settled');
     } else {
       toast.info(lang === 'bn' ? 'ম্যাচটি আপকামিং সেকশনে নেওয়া হয়েছে' : 'Match moved to Upcoming section');
     }
   }, [lang]);
+
+  const updateMatchById = useCallback((targetMatchId: string, updater: (prev: MatchState) => MatchState) => {
+    setMatches(prev => prev.map(m => (m.id === targetMatchId ? updater(m) : m)));
+  }, []);
 
   // Helper to get chronological timestamp for any match based on Date & Time (keeps match order 1, 2, 3, 4 stable across Live, Upcoming, and Finished for both Cricket & Football!)
   const getMatchSortTimestamp = useCallback((m: MatchState): number | null => {
@@ -5151,9 +5175,14 @@ export default function App() {
     return ids;
   }, [savedSlipCards, matches, linkedMatchIdsSet, lostSlipOnlyMatchIdsSet]);
 
-  // Sort comparator that places slip-attached events/matches FIRST (at the beginning of the list), then sorts chronologically by Date & Time
+  // Sort comparator that places Pinned matches FIRST, then slip-attached events/matches, then chronologically by Date & Time
   const compareMatchesWithSlipPriority = useCallback(
     (a: MatchState, b: MatchState): number => {
+      const aPinned = Boolean(a.isPinned);
+      const bPinned = Boolean(b.isPinned);
+      if (aPinned !== bPinned) {
+        return aPinned ? -1 : 1;
+      }
       const aHasSlip = slipAttachedMatchIdsSet.has(a.id);
       const bHasSlip = slipAttachedMatchIdsSet.has(b.id);
       if (aHasSlip !== bHasSlip) {
@@ -9085,6 +9114,7 @@ export default function App() {
   const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flickerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevCelebrationMatchRef = useRef<MatchState | null>(null);
+  const lastManualBallAlertAtRef = useRef<number>(0);
 
   const dismissCelebration = useCallback(() => {
     if (celebrationTimerRef.current) {
@@ -9149,15 +9179,55 @@ export default function App() {
       }, 650);
     }
 
-    if (!displayConfigs.showAnimations) return;
     const detected =
       match.sport === 'football'
         ? detectFootballCelebration(prevMatch, match, lang)
         : detectCricketCelebration(prevMatch, match, lang);
     if (detected) {
-      triggerCelebration(detected);
+      if (displayConfigs.showAnimations) {
+        triggerCelebration(detected);
+      }
+      const nowAlertMs = Date.now();
+      if (nowAlertMs - lastManualBallAlertAtRef.current > 900) {
+        const isWktType =
+          detected.type === 'wicket' ||
+          detected.type === 'hat_trick' ||
+          detected.type === 'five_wickets' ||
+          detected.type === 'ten_wickets';
+        if (soundEffectsEnabled) {
+          const chimeKind = isWktType
+            ? 'wicket'
+            : detected.type === 'six'
+              ? 'six'
+              : detected.type === 'four'
+                ? 'four'
+                : detected.type === 'goal'
+                  ? 'goal'
+                  : 'milestone';
+          playMatchChime(chimeKind);
+        }
+        const alertTitle =
+          detected.type === 'goal'
+            ? (lang === 'bn' ? `⚽ গোল! ${detected.teamName || match.team1}` : `⚽ GOAL! ${detected.teamName || match.team1}`)
+            : isWktType
+              ? (lang === 'bn' ? `উইকেট! ${detected.wicketType || ''}` : `WICKET! ${detected.wicketType || ''}`)
+              : detected.type === 'six'
+                ? (lang === 'bn' ? 'বিশাল ছক্কা! ৬ রান!' : 'MAXIMUM SIX!')
+                : detected.type === 'four'
+                  ? (lang === 'bn' ? 'দারুণ চার! ৪ রান!' : 'FOUR RUNS!')
+                  : detected.type === 'milestone_runs'
+                    ? `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 50}!`
+                    : (detected.subLabel || match.name);
+        const alertBody = detected.subLabel || detected.totalScore || match.liveStatusText || match.name;
+        if (voiceCommentaryEnabled && alertTitle) {
+          speakCommentary(`${alertTitle}. ${alertBody}`, lang);
+        }
+        if (notificationsEnabled && alertTitle) {
+          sendMatchNotification(alertTitle, alertBody);
+        }
+      }
     }
-  }, [match, displayConfigs.showAnimations, lang, triggerCelebration, dismissCelebration]);
+  }, [match, displayConfigs.showAnimations, lang, triggerCelebration, dismissCelebration, soundEffectsEnabled, voiceCommentaryEnabled, notificationsEnabled]);
 
   const [isEditingScore, setIsEditingScore] = useState(false);
   const [isEditingWickets, setIsEditingWickets] = useState(false);
@@ -11113,6 +11183,7 @@ export default function App() {
     // are triggered cleanly via detectCricketCelebration when match state updates.
 
     if (voiceCommentaryEnabled || soundEffectsEnabled || notificationsEnabled) {
+      lastManualBallAlertAtRef.current = Date.now();
       announceCricketBallEvent({
         runs: totalRuns,
         isWicket,
@@ -12670,6 +12741,16 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => navigateToSubPage('cricfy')}
+              className="px-2.5 py-1 rounded-lg text-[10px] font-black border bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-500/40 flex items-center gap-1 shrink-0 cursor-pointer transition-all"
+              title={lang === 'bn' ? 'Cricfy TV লাইভ ম্যাচ গ্রাফিক্স ও স্ট্রিম' : 'Cricfy TV Live Match Graphics & Stream'}
+            >
+              <span>📺</span>
+              <span>cricfy tv</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsAdminAppOpen(true)}
               className="px-2.5 py-1 rounded-lg text-[10px] font-black bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 flex items-center gap-1 shrink-0 cursor-pointer transition-all"
               title="Admin App (ম্যানেজ ডিফল্ট ম্যাচ ও সিরিজ)"
@@ -12975,6 +13056,14 @@ export default function App() {
               >
                 <span>🎰</span>
                 <span className="truncate">betjili365</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { navigateToSubPage('cricfy'); setIsUnifiedMenuOpen(false); }}
+                className="p-2 rounded-xl bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/50 text-rose-200 text-[11px] font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <span>📺</span>
+                <span className="truncate">cricfy tv</span>
               </button>
               <button
                 type="button"
@@ -13886,6 +13975,20 @@ export default function App() {
                 goHome();
               }}
             />
+          ) : activeSubPage === 'cricfy' ? (
+            <div className="p-3 sm:p-6 max-w-4xl mx-auto w-full space-y-4">
+              <CricfyTvLivePlayer
+                match={match}
+                lang={lang}
+                onUpdateMatch={setMatch}
+                matchesList={displayableMatches.length > 0 ? displayableMatches : matches}
+                onSelectMatch={(id) => {
+                  currentMatchIdRef.current = id;
+                  setCurrentMatchId(id);
+                }}
+                onClose={goHome}
+              />
+            </div>
           ) : (activeSubPage === 'crex' || activeSubPage === 'sofascore') ? (
             <div className="p-3 sm:p-6 max-w-4xl mx-auto w-full space-y-5">
               <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 text-white shadow-2xl space-y-5">
@@ -14518,7 +14621,7 @@ export default function App() {
                             }}
                             title={lang === 'bn' ? "ডাবল ক্লিক করলে সিঙ্গেল ম্যাচে চলে যাবে" : "Double-click to open Single Match View"}
                             className={cn(
-                              "rounded-xl p-2 sm:p-2.5 transition-all cursor-pointer relative flex flex-col gap-1.5 border select-none group",
+                              "rounded-xl p-2 sm:p-2.5 transition-all duration-300 ease-out hover:scale-[1.015] hover:shadow-xl hover:shadow-cyan-500/15 cursor-pointer relative flex flex-col gap-1.5 border select-none group",
                               isCardActive 
                                 ? "bg-gradient-to-b from-[#141f38] to-[#0a101d] border-cyan-400/80 shadow-lg shadow-cyan-950/40 ring-1 ring-cyan-400/40" 
                                 : "bg-[#090d18]/90 hover:bg-[#0d1424] border-slate-800 hover:border-slate-700/80"
@@ -14543,6 +14646,14 @@ export default function App() {
                                 >
                                   {m.sport === 'football' ? '⚽' : '🏏'}
                                 </a>
+                                {m.isPinned && (
+                                  <span
+                                    className="px-1 py-0.2 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[8px] font-black shrink-0"
+                                    title={lang === 'bn' ? 'পিন করা ম্যাচ' : 'Pinned match'}
+                                  >
+                                    📌
+                                  </span>
+                                )}
                                 {slipAttachedMatchIdsSet.has(m.id) && (
                                   <span
                                     className="px-1 py-0.2 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[8px] font-black shrink-0"
@@ -14650,6 +14761,33 @@ export default function App() {
                                     </button>
                                   )
                                 )}
+
+                                <MatchQuickActionMenu
+                                  match={m}
+                                  lang={lang}
+                                  currentSection="live"
+                                  compact
+                                  onUpdateMatch={(updater) => updateMatchById(m.id, updater)}
+                                  onMoveSection={(section) => moveMatchBetweenSections(m.id, section)}
+                                  onSyncLive={() => {
+                                    if (m.liveMatchUrl) {
+                                      fetchLiveMatchData(m.liveMatchUrl, true, {
+                                        id: m.id,
+                                        team1: m.team1,
+                                        team2: m.team2,
+                                        sport: m.sport || 'cricket'
+                                      });
+                                    } else {
+                                      currentMatchIdRef.current = m.id;
+                                      setCurrentMatchId(m.id);
+                                      setIsLiveMatchModalOpen(true);
+                                    }
+                                  }}
+                                  onLinkBetSlip={() => handleQuickLinkMatchToBetSlip(m)}
+                                  onShare={() => handleShareMatchResult(m)}
+                                  onDelete={!linkedMatchIdsSet.has(m.id) ? () => deleteMatch(m.id) : undefined}
+                                  isProtected={Boolean(m.isDefaultMatch || m.isSystemLocked)}
+                                />
                               </div>
                             </div>
 
@@ -15319,6 +15457,8 @@ export default function App() {
                               onOpenSyncModal={() => setIsLiveMatchModalOpen(true)}
                               onFetchLive={fetchLiveMatchData}
                               onOpenAdmin={() => setIsLinksModalOpen(true)}
+                              onMoveToSection={(section) => moveMatchBetweenSections(match.id, section)}
+                              onDeleteMatch={!linkedMatchIdsSet.has(match.id) && !match.isDefaultMatch && !match.isSystemLocked ? () => deleteMatch(match.id) : undefined}
                               lang={lang}
                             />
                           </div>
@@ -15398,6 +15538,7 @@ export default function App() {
                                   isMatchInUpcomingSection(match) ? 'live' : 'upcoming'
                                 )
                               }
+                              onMoveToSection={(section) => moveMatchBetweenSections(match.id, section)}
                               onDeleteMatch={() => deleteMatch(match.id)}
                               onOpenPlayerProfile={(name, team) => setPlayerProfileTarget({ name, team })}
                               resolvedBattingInfo={resolveCricketMatchTeamsAndScores(match, isUpcomingMatch)}
@@ -15447,7 +15588,7 @@ export default function App() {
                               setMatchLineupView('single');
                             }}
                             className={cn(
-                              "p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-all",
+                              "p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-all duration-300 ease-out hover:scale-[1.015] hover:shadow-xl hover:shadow-amber-500/15",
                               isUpActive
                                 ? "bg-amber-950/45 border-amber-400/80 text-white shadow-md shadow-amber-950/30"
                                 : "bg-slate-900/95 border-slate-800 text-slate-200 hover:border-amber-500/40"
@@ -15540,6 +15681,31 @@ export default function App() {
                                     </button>
                                   )
                                 )}
+                                <MatchQuickActionMenu
+                                  match={upM}
+                                  lang={lang}
+                                  currentSection="upcoming"
+                                  compact
+                                  onUpdateMatch={(updater) => updateMatchById(upM.id, updater)}
+                                  onMoveSection={(section) => moveMatchBetweenSections(upM.id, section)}
+                                  onSyncLive={() => {
+                                    if (upM.liveMatchUrl) {
+                                      fetchLiveMatchData(upM.liveMatchUrl, true, {
+                                        id: upM.id,
+                                        team1: upM.team1,
+                                        team2: upM.team2,
+                                        sport: upM.sport || 'cricket'
+                                      });
+                                    } else {
+                                      currentMatchIdRef.current = upM.id;
+                                      setCurrentMatchId(upM.id);
+                                      setIsLiveMatchModalOpen(true);
+                                    }
+                                  }}
+                                  onShare={() => handleShareMatchResult(upM)}
+                                  onDelete={!linkedMatchIdsSet.has(upM.id) ? () => deleteMatch(upM.id) : undefined}
+                                  isProtected={Boolean(upM.isDefaultMatch || upM.isSystemLocked)}
+                                />
                               </div>
                             </div>
 
@@ -15664,7 +15830,7 @@ export default function App() {
                               setMatchLineupView('single');
                             }}
                             className={cn(
-                              "p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-all",
+                              "p-2.5 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-all duration-300 ease-out hover:scale-[1.015] hover:shadow-xl hover:shadow-emerald-500/15",
                               isFinActive
                                 ? "bg-emerald-950/45 border-emerald-400/80 text-white shadow-md shadow-emerald-950/30 ring-1 ring-emerald-400/30"
                                 : "bg-slate-900/95 border-slate-800 text-slate-200 hover:border-emerald-500/40"
@@ -15732,6 +15898,17 @@ export default function App() {
                                     <Trash2 size={10} />
                                   </button>
                                 )}
+                                <MatchQuickActionMenu
+                                  match={finM}
+                                  lang={lang}
+                                  currentSection="finished"
+                                  compact
+                                  onUpdateMatch={(updater) => updateMatchById(finM.id, updater)}
+                                  onMoveSection={(section) => moveMatchBetweenSections(finM.id, section)}
+                                  onShare={() => handleShareMatchResult(finM)}
+                                  onDelete={!linkedMatchIdsSet.has(finM.id) ? () => deleteMatch(finM.id) : undefined}
+                                  isProtected={Boolean(finM.isDefaultMatch || finM.isSystemLocked)}
+                                />
                               </div>
                             </div>
 

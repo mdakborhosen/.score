@@ -6,6 +6,10 @@ import {
 import { MatchState, FootballGoalEvent, FootballCardEvent, FootballStats, getFootballDisplayTeamName } from '../types';
 import { MatchCountdownBadge } from './MatchCountdown';
 import { LiveMatchVideoAnimation } from './LiveMatchVideoAnimation';
+import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
+import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
+import { MatchQuickActionMenu } from './MatchQuickActionMenu';
+import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
 import { toast } from 'sonner';
 
 interface FootballMatchArenaProps {
@@ -15,6 +19,8 @@ interface FootballMatchArenaProps {
   onOpenSyncModal: () => void;
   onFetchLive: (url?: string, isManual?: boolean) => void;
   onOpenAdmin?: () => void;
+  onMoveToSection?: (section: 'live' | 'upcoming' | 'finished') => void;
+  onDeleteMatch?: () => void;
   lang: 'en' | 'bn';
 }
 
@@ -34,6 +40,8 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   onShareResult,
   onOpenSyncModal,
   onFetchLive,
+  onMoveToSection,
+  onDeleteMatch,
   lang
 }) => {
   const [isAddingGoal, setIsAddingGoal] = useState(false);
@@ -54,6 +62,8 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
 
   const [isEditingVenue, setIsEditingVenue] = useState(false);
   const [venueInput, setVenueInput] = useState(match.footballVenue || '');
+  const [showCricfyTv, setShowCricfyTv] = useState(false);
+  const [showInsights, setShowInsights] = useState(false);
 
   const score1 = match.footballScore1 ?? 0;
   const score2 = match.footballScore2 ?? 0;
@@ -260,13 +270,15 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   return (
     <div className="w-full flex flex-col gap-4">
       {/* 1. Main Football Stadium Scoreboard Card (Matches Image 1) */}
-      <div className="w-full rounded-[28px] bg-gradient-to-b from-[#0b1530] via-[#091021] to-[#050914] border border-blue-500/30 p-4 sm:p-6 shadow-2xl relative overflow-hidden">
-        {/* Dotted Stadium Pattern Background */}
-        <div className="absolute inset-0 opacity-15 pointer-events-none bg-[radial-gradient(#3b82f6_1.2px,transparent_1.2px)] [background-size:18px_18px]" />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-56 h-2.5 bg-gradient-to-r from-transparent via-blue-500 to-transparent blur-xs opacity-80" />
+      <div className="w-full rounded-[28px] bg-gradient-to-b from-[#0b1530] via-[#091021] to-[#050914] border border-blue-500/30 p-4 sm:p-6 shadow-2xl relative transition-all duration-300 ease-out hover:scale-[1.008] hover:shadow-[0_22px_55px_-12px_rgba(59,130,246,0.3)] hover:border-blue-400/60">
+        {/* Dotted Stadium Pattern Background (clipped inside rounded container) */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]">
+          <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#3b82f6_1.2px,transparent_1.2px)] [background-size:18px_18px]" />
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-56 h-2.5 bg-gradient-to-r from-transparent via-blue-500 to-transparent blur-xs opacity-80" />
+        </div>
 
         {/* Top Header: ⚽ ফুটবল ম্যাচ Pill & Period Switcher (১ম | বিরতি | ২য় | পূর্ণ সময়) */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3.5 mb-5 relative z-10 flex-wrap">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3.5 mb-5 relative z-30 flex-wrap">
           <div className="flex items-center gap-2">
             <a
               href={sourceHref}
@@ -294,24 +306,56 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             )}
           </div>
 
-          {/* Period Badges: ১ম | বিরতি | ২য় | পূর্ণ সময় */}
-          <div className="flex items-center gap-1 bg-[#060a14]/90 p-1 rounded-full border border-white/10">
-            {(['1H', 'HT', '2H', 'FT'] as const).map(p => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => handleSetPeriod(p)}
-                className={`px-3 py-1 rounded-full text-xs font-black transition-all cursor-pointer ${
-                  period === p 
-                    ? 'bg-[#1d63ff] text-white shadow-[0_0_14px_rgba(29,99,255,0.65)]' 
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {p === '1H' ? (lang === 'bn' ? '১ম' : '1H') :
-                 p === 'HT' ? (lang === 'bn' ? 'বিরতি' : 'HT') :
-                 p === '2H' ? (lang === 'bn' ? '২য়' : '2H') : (lang === 'bn' ? 'পূর্ণ সময়' : 'FT')}
-              </button>
-            ))}
+          {/* Period Badges & Quick Action Dropdown */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1 bg-[#060a14]/90 p-1 rounded-full border border-white/10">
+              {(['1H', 'HT', '2H', 'FT'] as const).map(p => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => handleSetPeriod(p)}
+                  className={`px-3 py-1 rounded-full text-xs font-black transition-all cursor-pointer ${
+                    period === p 
+                      ? 'bg-[#1d63ff] text-white shadow-[0_0_14px_rgba(29,99,255,0.65)]' 
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {p === '1H' ? (lang === 'bn' ? '১ম' : '1H') :
+                   p === 'HT' ? (lang === 'bn' ? 'বিরতি' : 'HT') :
+                   p === '2H' ? (lang === 'bn' ? '২য়' : '2H') : (lang === 'bn' ? 'পূর্ণ সময়' : 'FT')}
+                </button>
+              ))}
+            </div>
+            <MatchQuickActionMenu
+              match={match}
+              lang={lang}
+              currentSection={isFinished ? 'finished' : isUpc ? 'upcoming' : 'live'}
+              onUpdateMatch={onUpdateMatch}
+              onMoveSection={(section) => {
+                if (onMoveToSection) {
+                  onMoveToSection(section);
+                } else {
+                  onUpdateMatch((prev) => ({
+                    ...prev,
+                    sectionOverride: section,
+                    isUpcoming: section === 'upcoming',
+                    isFinished: section === 'finished',
+                    finishedAt: section === 'finished' ? (prev.finishedAt || Date.now()) : undefined
+                  }));
+                }
+              }}
+              onSyncLive={() => {
+                if (match.liveMatchUrl) {
+                  onFetchLive(match.liveMatchUrl, true);
+                } else {
+                  onOpenSyncModal();
+                }
+              }}
+              onShare={() => onShareResult(match)}
+              onToggleCricfyTv={() => setShowCricfyTv((prev) => !prev)}
+              onDelete={onDeleteMatch}
+              isProtected={Boolean(match.isDefaultMatch || match.isSystemLocked)}
+            />
           </div>
         </div>
 
@@ -473,23 +517,33 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
           </div>
         </div>
 
-        {/* Fixed-Size Permanent Center Event Animation Banner (Football) */}
+        {/* Fixed-Size Permanent Center Event Animation Banner or Cricfy TV Player (Football) */}
         <div className="relative z-10 mt-3">
-          <LiveMatchVideoAnimation
-            match={match}
-            lang={lang}
-            centerTitle={footballBannerTitle}
-            subText={footballBannerSub}
-            isUpcoming={isUpc}
-          >
-            {isUpc ? (
-              <MatchCountdownBadge
-                startTime={match.matchStartTime || match.liveStatusText}
-                isoTime={match.matchStartTimeIso}
-                lang={lang}
-              />
-            ) : undefined}
-          </LiveMatchVideoAnimation>
+          {showCricfyTv ? (
+            <CricfyTvLivePlayer
+              match={match}
+              lang={lang}
+              onUpdateMatch={onUpdateMatch}
+              onClose={() => setShowCricfyTv(false)}
+            />
+          ) : (
+            <LiveMatchVideoAnimation
+              match={match}
+              lang={lang}
+              centerTitle={footballBannerTitle}
+              subText={footballBannerSub}
+              isUpcoming={isUpc}
+              onToggleTvMode={() => setShowCricfyTv(true)}
+            >
+              {isUpc ? (
+                <MatchCountdownBadge
+                  startTime={match.matchStartTime || match.liveStatusText}
+                  isoTime={match.matchStartTimeIso}
+                  lang={lang}
+                />
+              ) : undefined}
+            </LiveMatchVideoAnimation>
+          )}
         </div>
 
         {/* Stadium & Quick Actions Footer */}
@@ -556,6 +610,23 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShowInsights((prev) => !prev)}
+              className="px-2.5 py-1 rounded-full bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-300 font-bold flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <span>⚔️</span>
+              <span>{lang === 'bn' ? 'H2H ও কমেন্ট্রি' : 'H2H & Feed'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => exportMatchScorecardPng(match, lang)}
+              className="px-2.5 py-1 rounded-full bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-300 font-bold flex items-center gap-1 transition-all cursor-pointer"
+              title={lang === 'bn' ? 'স্কোরকার্ড PNG ইমেজ ডাউনলোড করুন' : 'Download Scorecard PNG'}
+            >
+              <span>🖼️</span>
+              <span>PNG</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onShareResult(match)}
               className="px-2.5 py-1 rounded-full bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 font-bold flex items-center gap-1 transition-all cursor-pointer"
             >
@@ -565,6 +636,16 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
           </div>
         </div>
       </div>
+
+      {showInsights && (
+        <MatchCommentaryAndH2H
+          match={match}
+          lang={lang}
+          onUpdateMatch={onUpdateMatch}
+          defaultTab="h2h"
+          onClose={() => setShowInsights(false)}
+        />
+      )}
 
       {/* 2. Goal Timeline & Scorers Section (Matches Image 3) */}
       <div className="w-full rounded-[26px] bg-[#0d1323] border border-slate-800/90 p-4 sm:p-5 shadow-xl space-y-3 text-white">

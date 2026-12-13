@@ -188,6 +188,16 @@ export type MatchState = {
   seriesId?: string;
   seriesName?: string;
   seriesTournament?: string;
+  // Enhanced Match Insights, Pinning & Cricfy TV Broadcast fields:
+  isPinned?: boolean;
+  liveStreamUrl?: string;
+  cricfyChannelName?: string;
+  h2hStats?: {
+    team1Wins: number;
+    team2Wins: number;
+    draws: number;
+    note?: string;
+  };
 };
 
 export type Match = MatchState;

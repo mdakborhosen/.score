@@ -34,6 +34,7 @@ interface LiveMatchVideoAnimationProps {
   isUpcoming?: boolean;
   scoreFlicker?: boolean;
   onClick?: () => void;
+  onToggleTvMode?: () => void;
   titleAttr?: string;
   children?: React.ReactNode;
 }
@@ -146,6 +147,7 @@ export const LiveMatchVideoAnimation: React.FC<LiveMatchVideoAnimationProps> = (
   isUpcoming = false,
   scoreFlicker = false,
   onClick,
+  onToggleTvMode,
   titleAttr,
   children
 }) => {
@@ -629,6 +631,21 @@ export const LiveMatchVideoAnimation: React.FC<LiveMatchVideoAnimationProps> = (
         className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,rgba(2,6,23,0.72)_0%,rgba(2,6,23,0.35)_68%,rgba(2,6,23,0.2)_100%)]"
         aria-hidden="true"
       />
+
+      {onToggleTvMode && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleTvMode();
+          }}
+          className="absolute top-1.5 right-2 z-20 px-2 py-0.5 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-white text-[9px] font-black tracking-wide border border-rose-300/40 shadow-md flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+          title={lang === 'bn' ? 'Cricfy TV লাইভ ম্যাচ গ্রাফিক্স ও স্ট্রিম চালু করুন' : 'Open Cricfy TV Live Graphics & Stream'}
+        >
+          <span>📺</span>
+          <span>Cricfy TV</span>
+        </button>
+      )}
 
       {/* Centered Callout Text & Subtext (Fixed layout matching screenshot) */}
       <div className="relative z-10 flex flex-col items-center justify-center max-w-full">

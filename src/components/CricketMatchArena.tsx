@@ -33,6 +33,10 @@ import { PerformanceSummaryChart } from './PerformanceSummaryChart';
 import { WicketAnalysisModal } from './WicketAnalysisModal';
 import { WinProbabilityBar } from './WinProbabilityBar';
 import { LiveMatchVideoAnimation } from './LiveMatchVideoAnimation';
+import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
+import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
+import { MatchQuickActionMenu } from './MatchQuickActionMenu';
+import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
 import { cn } from '@/lib/utils';
 import {
   isRawUnmappedCodeString,
@@ -83,6 +87,7 @@ interface CricketMatchArenaProps {
   areCricketTeamsSame: (a: string, b: string) => boolean;
   isInUpcomingSection?: boolean;
   onToggleSection?: () => void;
+  onMoveToSection?: (section: 'live' | 'upcoming' | 'finished') => void;
   onDeleteMatch?: () => void;
   onOpenPlayerProfile?: (playerName: string, teamName?: string) => void;
   resolvedBattingInfo: {
@@ -126,6 +131,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   getMatchSourceHref,
   isInUpcomingSection,
   onToggleSection,
+  onMoveToSection,
   onDeleteMatch,
   onOpenPlayerProfile,
   resolvedBattingInfo
@@ -149,6 +155,8 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   const [expandedPlayerKey, setExpandedPlayerKey] = useState<string | null>(null);
   const [showPerformanceSummary, setShowPerformanceSummary] = useState(false);
   const [showWicketAnalysis, setShowWicketAnalysis] = useState(false);
+  const [showCricfyTv, setShowCricfyTv] = useState(false);
+  const [showCommentaryH2H, setShowCommentaryH2H] = useState(false);
 
   // Inline editors state
   const [isEditingOversInline, setIsEditingOversInline] = useState(false);
@@ -2520,13 +2528,15 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   return (
     <div className="w-full flex flex-col gap-2">
       {/* Main Broadcast Scoreboard Card (Preserving Existing Dark Emerald/Cyan/Slate Colors) */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#06131E] via-[#0A192F] to-[#071C18] border border-emerald-500/35 shadow-2xl p-3.5 sm:p-5 text-white">
-        {/* Ambient Stadium Glows */}
-        <div className="pointer-events-none absolute -top-24 -left-24 w-64 h-64 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -right-24 w-64 h-64 rounded-full bg-cyan-500/10 blur-3xl" />
+      <div className="relative rounded-3xl bg-gradient-to-br from-[#06131E] via-[#0A192F] to-[#071C18] border border-emerald-500/35 shadow-2xl p-3.5 sm:p-5 text-white transition-all duration-300 ease-out hover:scale-[1.008] hover:shadow-[0_22px_55px_-12px_rgba(16,185,129,0.28)] hover:border-emerald-400/60">
+        {/* Ambient Stadium Glows (clipped inside rounded container so dropdowns never clip) */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+          <div className="absolute -top-24 -left-24 w-64 h-64 rounded-full bg-emerald-500/10 blur-3xl" />
+          <div className="absolute -bottom-24 -right-24 w-64 h-64 rounded-full bg-cyan-500/10 blur-3xl" />
+        </div>
 
         {/* Top Bar: Cricket Match Badge, Date/Time, Section Toggle & Quick Actions */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 pb-2.5 border-b border-white/10">
+        <div className="relative z-30 flex flex-wrap items-center justify-between gap-1.5 pb-2.5 border-b border-white/10">
           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 shrink-0">
               <span>🏏</span>
@@ -2596,6 +2606,38 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
                 <Trash2 size={12} />
               </button>
             )}
+            <MatchQuickActionMenu
+              match={match}
+              lang={lang}
+              currentSection={isFinished ? 'finished' : (isInUpcomingSection || isUpcomingMatch) ? 'upcoming' : 'live'}
+              onUpdateMatch={onUpdateMatch}
+              onMoveSection={(section) => {
+                if (onMoveToSection) {
+                  onMoveToSection(section);
+                } else {
+                  onUpdateMatch((prev) => ({
+                    ...prev,
+                    sectionOverride: section,
+                    isUpcoming: section === 'upcoming',
+                    isFinished: section === 'finished',
+                    finishedAt: section === 'finished' ? (prev.finishedAt || Date.now()) : undefined
+                  }));
+                }
+              }}
+              onSyncLive={() => {
+                if (match.liveMatchUrl && onFetchLive) {
+                  onFetchLive(match.liveMatchUrl, true);
+                } else {
+                  onOpenLiveModal();
+                }
+              }}
+              onShare={() => onShareResult(match)}
+              onDelete={onDeleteMatch}
+              onSwapStrike={onSwapStrike}
+              onSwitchBattingTeam={() => handleSwitchBattingTeam(isT2Batting ? 1 : 2)}
+              onToggleCricfyTv={() => setShowCricfyTv((prev) => !prev)}
+              isProtected={Boolean(match.isDefaultMatch || match.isSystemLocked)}
+            />
           </div>
         </div>
 
@@ -2956,25 +2998,35 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
         </div>
 
         {/* ====================================================================
-            ROW 2: FIXED-SIZE PERMANENT CENTER ANIMATION BANNER
+            ROW 2: FIXED-SIZE PERMANENT CENTER ANIMATION BANNER OR CRICFY TV PLAYER
             ==================================================================== */}
         <div className="mb-2.5">
-          <LiveMatchVideoAnimation
-            match={match}
-            lang={lang}
-            centerTitle={centerCalloutText}
-            subText={statusSubText}
-            isWicketCallout={isWicketCallout}
-            isFireCallout={isFireCallout}
-            isUpcoming={isUpcomingMatch}
-            scoreFlicker={scoreFlicker}
-            onClick={isUpcomingMatch ? undefined : onEditTeamScore}
-            titleAttr={lang === 'bn' ? 'স্কোর ও উইকেট পরিবর্তন করতে ক্লিক করুন' : 'Click to edit score & wickets'}
-          >
-            {isUpcomingMatch ? (
-              <MatchCountdownBadge startTime={match.matchStartTime} isoTime={match.matchStartTimeIso} lang={lang} />
-            ) : undefined}
-          </LiveMatchVideoAnimation>
+          {showCricfyTv ? (
+            <CricfyTvLivePlayer
+              match={match}
+              lang={lang}
+              onUpdateMatch={onUpdateMatch}
+              onClose={() => setShowCricfyTv(false)}
+            />
+          ) : (
+            <LiveMatchVideoAnimation
+              match={match}
+              lang={lang}
+              centerTitle={centerCalloutText}
+              subText={statusSubText}
+              isWicketCallout={isWicketCallout}
+              isFireCallout={isFireCallout}
+              isUpcoming={isUpcomingMatch}
+              scoreFlicker={scoreFlicker}
+              onClick={isUpcomingMatch ? undefined : onEditTeamScore}
+              onToggleTvMode={() => setShowCricfyTv(true)}
+              titleAttr={lang === 'bn' ? 'স্কোর ও উইকেট পরিবর্তন করতে ক্লিক করুন' : 'Click to edit score & wickets'}
+            >
+              {isUpcomingMatch ? (
+                <MatchCountdownBadge startTime={match.matchStartTime} isoTime={match.matchStartTimeIso} lang={lang} />
+              ) : undefined}
+            </LiveMatchVideoAnimation>
+          )}
         </div>
 
         {/* ====================================================================
@@ -3251,6 +3303,29 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
                 <ShieldAlert size={12} />
                 <span>{lang === 'bn' ? 'উইকেট বিশ্লেষণ' : 'Wicket Analysis'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCommentaryH2H(prev => !prev)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 border cursor-pointer transition-all ${
+                  showCommentaryH2H
+                    ? 'bg-cyan-600 text-white border-cyan-400 shadow-md shadow-cyan-500/25'
+                    : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/40'
+                }`}
+              >
+                <span>🎙️</span>
+                <span>{lang === 'bn' ? 'কমেন্ট্রি / H2H' : 'Commentary / H2H'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => exportMatchScorecardPng(match, lang)}
+                className="px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 border bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/40 cursor-pointer transition-all"
+                title={lang === 'bn' ? 'স্কোরকার্ড PNG ইমেজ ডাউনলোড করুন' : 'Download Scorecard PNG'}
+              >
+                <span>🖼️</span>
+                <span>PNG</span>
+              </button>
             </div>
 
             {/* Fallback compact display if recentTwoOvers is empty but liveRecentBalls exists */}
@@ -3272,6 +3347,15 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
               </div>
             )}
           </div>
+
+          {showCommentaryH2H && (
+            <MatchCommentaryAndH2H
+              match={match}
+              lang={lang}
+              onUpdateMatch={onUpdateMatch}
+              onClose={() => setShowCommentaryH2H(false)}
+            />
+          )}
 
           {showPerformanceSummary && (
             <PerformanceSummaryChart

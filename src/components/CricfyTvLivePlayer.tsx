@@ -1,0 +1,943 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import {
+  Tv,
+  Radio,
+  Play,
+  Maximize2,
+  Minimize2,
+  Volume2,
+  VolumeX,
+  Plus,
+  Trash2,
+  Eye,
+  EyeOff,
+  Link2,
+  Check,
+  X,
+  Film
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { MatchState, getShortTeamName, getFootballDisplayTeamName } from '../types';
+import { cn } from '@/lib/utils';
+
+export interface CricfyChannelPreset {
+  id: string;
+  name: string;
+  category: 'cricket' | 'football' | 'all';
+  streamUrl: string;
+}
+
+const STORAGE_KEY_CRICFY_CHANNELS = 'cricfy-tv-custom-channels-v1';
+
+interface CricfyTvLivePlayerProps {
+  match: MatchState;
+  lang: 'bn' | 'en';
+  onUpdateMatch: (updater: (prev: MatchState) => MatchState) => void;
+  onClose?: () => void;
+  matchesList?: MatchState[];
+  onSelectMatch?: (id: string) => void;
+  compactHeader?: boolean;
+}
+
+type StreamKind = 'graphics' | 'hls' | 'video' | 'youtube' | 'iframe';
+
+function detectStreamKind(url?: string): StreamKind {
+  const clean = (url || '').trim();
+  if (!clean) return 'graphics';
+  const low = clean.toLowerCase();
+  if (low.includes('youtube.com/watch') || low.includes('youtu.be/') || low.includes('youtube.com/live')) {
+    return 'youtube';
+  }
+  if (low.includes('.m3u8')) return 'hls';
+  if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(low)) return 'video';
+  if (/^https?:\/\//i.test(clean)) return 'iframe';
+  return 'graphics';
+}
+
+function toYouTubeEmbedUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    let vid = '';
+    if (u.hostname.includes('youtu.be')) {
+      vid = u.pathname.replace(/^\//, '');
+    } else if (u.pathname.includes('/live/')) {
+      vid = u.pathname.split('/live/')[1]?.split('/')[0] || '';
+    } else if (u.pathname.includes('/embed/')) {
+      return url;
+    } else {
+      vid = u.searchParams.get('v') || '';
+    }
+    if (vid) {
+      return `https://www.youtube.com/embed/${vid}?autoplay=1&mute=0&rel=0`;
+    }
+  } catch {}
+  return url;
+}
+
+export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
+  match,
+  lang,
+  onUpdateMatch,
+  onClose,
+  matchesList,
+  onSelectMatch,
+  compactHeader = false,
+}) => {
+  const isFootball = match.sport === 'football';
+  const [playerMode, setPlayerMode] = useState<'graphics' | 'stream'>(
+    match.liveStreamUrl?.trim() ? 'stream' : 'graphics'
+  );
+  const [showScorebugHud, setShowScorebugHud] = useState(true);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamUrlDraft, setStreamUrlDraft] = useState(match.liveStreamUrl || '');
+  const [channelNameDraft, setChannelNameDraft] = useState(match.cricfyChannelName || '');
+  const [isEditingStream, setIsEditingStream] = useState(false);
+
+  const [savedChannels, setSavedChannels] = useState<CricfyChannelPreset[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_CRICFY_CHANNELS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    setStreamUrlDraft(match.liveStreamUrl || '');
+    setChannelNameDraft(match.cricfyChannelName || '');
+    setStreamError(null);
+    if (match.liveStreamUrl?.trim()) {
+      setPlayerMode('stream');
+    }
+  }, [match.id, match.liveStreamUrl, match.cricfyChannelName]);
+
+  const activeStreamUrl = (match.liveStreamUrl || '').trim();
+  const streamKind = useMemo(() => {
+    if (playerMode === 'graphics' || !activeStreamUrl) return 'graphics';
+    return detectStreamKind(activeStreamUrl);
+  }, [playerMode, activeStreamUrl]);
+
+  // Attach HLS.js or native <video> playback when in stream mode
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || (streamKind !== 'hls' && streamKind !== 'video')) return;
+
+    setStreamError(null);
+    let hls: Hls | null = null;
+
+    if (streamKind === 'hls') {
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = activeStreamUrl;
+        video.play().catch(() => {});
+      } else if (Hls.isSupported()) {
+        hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+        });
+        hls.loadSource(activeStreamUrl);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (data.fatal) {
+            setStreamError(
+              lang === 'bn'
+                ? 'স্ট্রিমটি লোড করা যায়নি (CORS বা লিংক অফলাইন হতে পারে)। নিচের লাইভ গ্রাফিক্স মোড চালু রাখা হয়েছে।'
+                : 'Stream failed to load (CORS or offline link). You can switch to Live TV Graphics.'
+            );
+          }
+        });
+      } else {
+        setStreamError(
+          lang === 'bn'
+            ? 'এই ব্রাউজারে HLS (.m3u8) সাপোর্ট নেই'
+            : 'HLS playback is not supported in this browser'
+        );
+      }
+    } else if (streamKind === 'video') {
+      video.src = activeStreamUrl;
+      video.play().catch(() => {});
+    }
+
+    return () => {
+      if (hls) {
+        hls.destroy();
+      }
+    };
+  }, [activeStreamUrl, streamKind, lang]);
+
+  // Sync mute state on video element
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+    }
+  }, [isMuted, streamKind]);
+
+  // Listen to fullscreen state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && stageRef.current) {
+        await stageRef.current.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen denial inside restricted iframes
+    }
+  };
+
+  // Derive live telemetry for TV Scorebug & Canvas Broadcast Studio
+  const bpo = match.format === '100' ? 5 : 6;
+  const ovStr = `${Math.floor((match.balls || 0) / bpo)}.${(match.balls || 0) % bpo}`;
+  const t1Name = isFootball
+    ? getFootballDisplayTeamName(match.team1, 'Home')
+    : (match.team1 || 'Team 1');
+  const t2Name = isFootball
+    ? getFootballDisplayTeamName(match.team2, 'Away')
+    : (match.team2 || 'Team 2');
+  const s1 = getShortTeamName(t1Name, 'T1');
+  const s2 = getShortTeamName(t2Name, 'T2');
+
+  const lastBall = useMemo(() => {
+    const rec = match.liveRecentBalls || [];
+    if (rec.length > 0) return rec[rec.length - 1];
+    const h0 = match.history?.[0];
+    if (h0) {
+      if (h0.isWicket) return 'W';
+      if (h0.isWide) return `WD`;
+      if (h0.isNoBall) return `NB`;
+      return String(h0.runs ?? 0);
+    }
+    return '0';
+  }, [match.liveRecentBalls, match.history]);
+
+  // 16:9 Cricfy TV Live Broadcast Graphics Canvas Engine
+  useEffect(() => {
+    if (streamKind !== 'graphics') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const drawCricketStudio = (w: number, h: number, elapsed: number) => {
+      // Deep broadcast stadium night sky & floodlights
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#030816');
+      sky.addColorStop(0.45, '#071b24');
+      sky.addColorStop(1, '#042f22');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      // Stadium floodlight cones
+      [0.18, 0.82].forEach((fx, idx) => {
+        const cone = ctx.createRadialGradient(w * fx, h * 0.08, 4, w * fx, h * 0.35, w * 0.45);
+        cone.addColorStop(0, 'rgba(255,255,255,0.22)');
+        cone.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = cone;
+        ctx.fillRect(0, 0, w, h);
+
+        // Light tower glow dot
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.arc(w * fx + Math.sin(elapsed + idx) * 2, h * 0.08, 4, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Stadium Outfield Oval
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.62);
+      ctx.scale(1, 0.54);
+      const turf = ctx.createRadialGradient(0, 0, w * 0.05, 0, 0, w * 0.46);
+      turf.addColorStop(0, '#15803d');
+      turf.addColorStop(0.7, '#065f46');
+      turf.addColorStop(1, '#064e3b');
+      ctx.fillStyle = turf;
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Boundary Rope
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // 30-yard circle
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, w * 0.24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Center Cricket Pitch Strip
+      const pitchW = w * 0.095;
+      const pitchH = h * 0.34;
+      const px = w * 0.5 - pitchW / 2;
+      const py = h * 0.44;
+      ctx.fillStyle = '#d6c196';
+      ctx.fillRect(px, py, pitchW, pitchH);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px, py + pitchH * 0.14, pitchW, pitchH * 0.72);
+
+      // Animated Fielders around ground
+      for (let i = 0; i < 9; i++) {
+        const ang = (Math.PI * 2 * i) / 9 + Math.sin(elapsed * 0.7 + i) * 0.05;
+        const radX = i % 2 === 0 ? w * 0.32 : w * 0.18;
+        const radY = i % 2 === 0 ? h * 0.18 : h * 0.1;
+        const fx = w * 0.5 + Math.cos(ang) * radX;
+        const fy = h * 0.61 + Math.sin(ang) * radY;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      // Live Ball Delivery & Shot Trajectory
+      const p = (elapsed % 2.8) / 2.8;
+      const tok = lastBall.toUpperCase();
+      const isWkt = tok === 'W' || tok.includes('OUT');
+      const isSix = tok === '6';
+      const isFour = tok === '4';
+
+      const bowlerY = py + pitchH * 0.12;
+      const batterY = py + pitchH * 0.85;
+
+      if (p < 0.45) {
+        const bp = p / 0.45;
+        const by = bowlerY + (batterY - bowlerY) * bp;
+        const bx = w * 0.5 + Math.sin(bp * Math.PI) * 4;
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const sp = (p - 0.45) / 0.55;
+        const shotAngle = isSix ? -0.9 : isFour ? 0.55 : 1.1;
+        const maxDist = isSix ? w * 0.44 : isFour ? w * 0.41 : w * 0.15;
+        const ex = w * 0.5 + Math.cos(shotAngle) * maxDist * sp;
+        const ey = batterY + Math.sin(shotAngle) * maxDist * 0.48 * sp;
+
+        if (isWkt) {
+          // Stump flash on wicket
+          ctx.fillStyle = `rgba(239, 68, 68, ${Math.max(0, 1 - sp) * 0.35})`;
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#f87171';
+          ctx.font = `900 ${Math.round(w * 0.06)}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('WICKET!', w * 0.5, h * 0.34);
+        } else {
+          ctx.strokeStyle = isSix ? '#f59e0b' : isFour ? '#34d399' : '#e2e8f0';
+          ctx.lineWidth = isSix || isFour ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(w * 0.5, batterY);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (isSix && sp > 0.3) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = `900 ${Math.round(w * 0.055)}px system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText('MAXIMUM SIX!', w * 0.5, h * 0.3);
+          } else if (isFour && sp > 0.3) {
+            ctx.fillStyle = '#34d399';
+            ctx.font = `900 ${Math.round(w * 0.055)}px system-ui, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText('BOUNDARY 4!', w * 0.5, h * 0.3);
+          }
+        }
+      }
+    };
+
+    const drawFootballStudio = (w: number, h: number, elapsed: number) => {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#020617');
+      sky.addColorStop(1, '#062c22');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      const padX = w * 0.07;
+      const padY = h * 0.14;
+      const pw = w - padX * 2;
+      const ph = h - padY * 2;
+
+      // Striped pitch
+      const stripes = 12;
+      const sw = pw / stripes;
+      for (let i = 0; i < stripes; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#065f46' : '#047857';
+        ctx.fillRect(padX + i * sw, padY, sw + 0.5, ph);
+      }
+
+      // Pitch Lines
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(padX, padY, pw, ph);
+      ctx.beginPath();
+      ctx.moveTo(w / 2, padY);
+      ctx.lineTo(w / 2, padY + ph);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(w / 2, padY + ph / 2, ph * 0.18, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Penalty Areas
+      const boxW = pw * 0.14;
+      const boxH = ph * 0.52;
+      ctx.strokeRect(padX, padY + (ph - boxH) / 2, boxW, boxH);
+      ctx.strokeRect(padX + pw - boxW, padY + (ph - boxH) / 2, boxW, boxH);
+
+      // Tactical Players
+      for (let i = 0; i < 6; i++) {
+        const hx = padX + pw * (0.14 + (i % 3) * 0.14) + Math.sin(elapsed * 1.4 + i) * 14;
+        const hy = padY + ph * (0.2 + Math.floor(i / 3) * 0.55) + Math.cos(elapsed * 1.2 + i) * 10;
+        ctx.fillStyle = '#3b82f6';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const ax = padX + pw * (0.86 - (i % 3) * 0.14) + Math.cos(elapsed * 1.5 + i) * 14;
+        const ay = padY + ph * (0.25 + Math.floor(i / 3) * 0.5) + Math.sin(elapsed * 1.3 + i) * 10;
+        ctx.fillStyle = '#06b6d4';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+
+      // Ball Trajectory
+      const bx = w / 2 + Math.sin(elapsed * 1.9) * (pw * 0.34);
+      const by = padY + ph / 2 + Math.cos(elapsed * 2.3) * (ph * 0.3);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    };
+
+    const render = (now: number) => {
+      const elapsed = Math.max(0, (now - startTime) / 1000);
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, rect.width || 640);
+      const h = Math.max(180, rect.height || 360);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      if (isFootball) {
+        drawFootballStudio(w, h, elapsed);
+      } else {
+        drawCricketStudio(w, h, elapsed);
+      }
+      ctx.restore();
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(rafId);
+  }, [streamKind, isFootball, lastBall]);
+
+  const handleSaveStreamSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUrl = streamUrlDraft.trim();
+    const cleanChan = channelNameDraft.trim() || 'Cricfy TV HD';
+    onUpdateMatch((prev) => ({
+      ...prev,
+      liveStreamUrl: cleanUrl || undefined,
+      cricfyChannelName: cleanChan,
+    }));
+    if (cleanUrl) {
+      setPlayerMode('stream');
+      toast.success(
+        lang === 'bn'
+          ? '📺 Cricfy TV লাইভ স্ট্রিম লিংক সেভ হয়েছে!'
+          : '📺 Cricfy TV live stream URL saved!'
+      );
+    } else {
+      setPlayerMode('graphics');
+      toast.info(lang === 'bn' ? 'লাইভ গ্রাফিক্স মোড চালু হয়েছে' : 'Switched to Live Graphics mode');
+    }
+    setIsEditingStream(false);
+  };
+
+  const handleSaveChannelPreset = () => {
+    const cleanUrl = streamUrlDraft.trim();
+    if (!cleanUrl) {
+      toast.error(lang === 'bn' ? 'প্রথমে স্ট্রিম URL লিখুন' : 'Enter a stream URL first');
+      return;
+    }
+    const preset: CricfyChannelPreset = {
+      id: `ch-${Date.now()}`,
+      name: channelNameDraft.trim() || `Cricfy Ch ${savedChannels.length + 1}`,
+      category: isFootball ? 'football' : 'cricket',
+      streamUrl: cleanUrl,
+    };
+    const next = [preset, ...savedChannels.filter((c) => c.streamUrl !== cleanUrl)].slice(0, 12);
+    setSavedChannels(next);
+    try {
+      localStorage.setItem(STORAGE_KEY_CRICFY_CHANNELS, JSON.stringify(next));
+    } catch {}
+    toast.success(lang === 'bn' ? `চ্যানেল "${preset.name}" সেভ হয়েছে` : `Channel "${preset.name}" saved`);
+  };
+
+  const handleDeletePreset = (id: string) => {
+    const next = savedChannels.filter((c) => c.id !== id);
+    setSavedChannels(next);
+    try {
+      localStorage.setItem(STORAGE_KEY_CRICFY_CHANNELS, JSON.stringify(next));
+    } catch {}
+  };
+
+  const activeBatters = useMemo(() => {
+    const list = match.battingStats || [];
+    const b1 = match.activeBatsman1Idx != null ? list[match.activeBatsman1Idx] : list.find((p) => !p.isOut);
+    const b2 = match.activeBatsman2Idx != null ? list[match.activeBatsman2Idx] : list.find((p, i) => !p.isOut && p !== b1);
+    return { b1, b2 };
+  }, [match.battingStats, match.activeBatsman1Idx, match.activeBatsman2Idx]);
+
+  return (
+    <div className="w-full rounded-2xl bg-slate-950 border border-cyan-500/35 shadow-[0_14px_40px_rgba(0,0,0,0.6)] overflow-hidden text-white">
+      {/* Top Broadcast Studio Bar */}
+      {!compactHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gradient-to-r from-slate-900 via-cyan-950/50 to-slate-900 border-b border-white/10">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-rose-500 to-amber-500 flex items-center justify-center shadow-md shrink-0">
+              <Tv size={14} className="text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-black tracking-wide text-white truncate">
+                  Cricfy TV Live
+                </span>
+                <span className="px-1.5 py-0.2 rounded bg-rose-600 text-[9px] font-black tracking-wider uppercase flex items-center gap-1">
+                  <Radio size={9} className="animate-pulse" />
+                  <span>LIVE</span>
+                </span>
+              </div>
+              <p className="text-[10px] text-cyan-300/80 truncate">
+                {match.cricfyChannelName || (isFootball ? 'Sports Football HD' : 'Cricket Live Broadcast')} • {s1} vs {s2}
+              </p>
+            </div>
+          </div>
+
+          {/* Mode & Controls */}
+          <div className="flex items-center gap-1 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setPlayerMode('graphics')}
+              className={cn(
+                'px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all flex items-center gap-1',
+                playerMode === 'graphics'
+                  ? 'bg-emerald-600 border-emerald-400 text-white'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+              )}
+            >
+              <Film size={10} />
+              <span>{lang === 'bn' ? 'টিভি গ্রাফিক্স' : 'TV Graphics'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeStreamUrl) {
+                  setIsEditingStream(true);
+                } else {
+                  setPlayerMode('stream');
+                }
+              }}
+              className={cn(
+                'px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all flex items-center gap-1',
+                playerMode === 'stream' && activeStreamUrl
+                  ? 'bg-rose-600 border-rose-400 text-white'
+                  : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+              )}
+            >
+              <Play size={10} />
+              <span>{lang === 'bn' ? 'লাইভ স্ট্রিম' : 'Stream'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsEditingStream((prev) => !prev)}
+              className={cn(
+                'px-2 py-1 rounded-lg text-[10px] font-black border cursor-pointer transition-all flex items-center gap-1',
+                isEditingStream
+                  ? 'bg-cyan-600 border-cyan-400 text-white'
+                  : 'bg-white/5 border-white/10 text-cyan-200 hover:bg-cyan-500/20'
+              )}
+              title={lang === 'bn' ? 'Cricfy TV স্ট্রিম লিংক (.m3u8 / MP4 / Embed) যোগ করুন' : 'Set Cricfy TV Stream URL'}
+            >
+              <Link2 size={10} />
+              <span>{lang === 'bn' ? 'চ্যানেল/লিংক' : 'URL'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowScorebugHud((prev) => !prev)}
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 cursor-pointer"
+              title={showScorebugHud ? 'Hide TV Scoreboard HUD' : 'Show TV Scoreboard HUD'}
+            >
+              {showScorebugHud ? <Eye size={12} /> : <EyeOff size={12} />}
+            </button>
+
+            {streamKind !== 'graphics' && (
+              <button
+                type="button"
+                onClick={() => setIsMuted((prev) => !prev)}
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 cursor-pointer"
+                title={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 cursor-pointer"
+              title={lang === 'bn' ? 'ফুলস্ক্রিন' : 'Fullscreen'}
+            >
+              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            </button>
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-300 cursor-pointer"
+                title={lang === 'bn' ? 'মিনিমাইজ করুন' : 'Minimize TV View'}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Optional Match Switcher Strip when opened in Studio Mode */}
+      {matchesList && matchesList.length > 1 && onSelectMatch && (
+        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900/90 border-b border-white/10 overflow-x-auto no-scrollbar">
+          <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 shrink-0">
+            {lang === 'bn' ? 'ম্যাচ চ্যানেল:' : 'Matches:'}
+          </span>
+          {matchesList.map((m) => {
+            const active = m.id === match.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onSelectMatch(m.id)}
+                className={cn(
+                  'px-2 py-0.5 rounded-md text-[10px] font-bold border shrink-0 cursor-pointer transition-all',
+                  active
+                    ? 'bg-cyan-600 text-white border-cyan-400'
+                    : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
+                )}
+              >
+                {m.sport === 'football' ? '⚽' : '🏏'} {getShortTeamName(m.team1, 'T1')} vs {getShortTeamName(m.team2, 'T2')}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Stream URL & Saved Cricfy Channel Configuration Drawer */}
+      {isEditingStream && (
+        <form onSubmit={handleSaveStreamSettings} className="p-3 bg-slate-900/95 border-b border-cyan-500/30 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] font-bold text-cyan-300">
+            <span>
+              {lang === 'bn'
+                ? '📺 Cricfy TV লাইভ স্ট্রিম URL (.m3u8, MP4, YouTube, বা Embed লিংক):'
+                : '📺 Cricfy TV Live Stream URL (.m3u8, MP4, YouTube, or Embed):'}
+            </span>
+            <button type="button" onClick={() => setIsEditingStream(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <X size={13} />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="text"
+              value={channelNameDraft}
+              onChange={(e) => setChannelNameDraft(e.target.value)}
+              placeholder={lang === 'bn' ? 'চ্যানেল নাম (যেমন: Cricfy Star Sports)' : 'Channel Name'}
+              className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+            />
+            <input
+              type="url"
+              value={streamUrlDraft}
+              onChange={(e) => setStreamUrlDraft(e.target.value)}
+              placeholder="https://.../live.m3u8 or YouTube / Embed URL"
+              className="sm:col-span-2 bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400 font-mono"
+            />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+              >
+                <Check size={12} />
+                <span>{lang === 'bn' ? 'চালান ও সেভ করুন' : 'Save & Play'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveChannelPreset}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>{lang === 'bn' ? 'প্রিসেট সেভ' : 'Save Preset'}</span>
+              </button>
+              {activeStreamUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStreamUrlDraft('');
+                    onUpdateMatch((prev) => ({ ...prev, liveStreamUrl: undefined }));
+                    setPlayerMode('graphics');
+                    setIsEditingStream(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-300 text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'bn' ? 'স্ট্রিম সরান' : 'Clear Stream'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {savedChannels.length > 0 && (
+            <div className="pt-1.5 border-t border-white/10">
+              <div className="text-[10px] font-bold text-slate-400 mb-1">
+                {lang === 'bn' ? 'সেভ করা চ্যানেলসমূহ:' : 'Saved Channels:'}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {savedChannels.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[10px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStreamUrlDraft(ch.streamUrl);
+                        setChannelNameDraft(ch.name);
+                        onUpdateMatch((prev) => ({
+                          ...prev,
+                          liveStreamUrl: ch.streamUrl,
+                          cricfyChannelName: ch.name,
+                        }));
+                        setPlayerMode('stream');
+                        setIsEditingStream(false);
+                      }}
+                      className="text-cyan-200 hover:text-white font-bold cursor-pointer"
+                    >
+                      📺 {ch.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePreset(ch.id)}
+                      className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 size={10} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </form>
+      )}
+
+      {/* Main 16:9 Live Video / Broadcast Graphics Viewport */}
+      <div
+        ref={stageRef}
+        className="relative w-full aspect-video bg-black overflow-hidden select-none"
+      >
+        {streamKind === 'graphics' ? (
+          <canvas ref={canvasRef} className="w-full h-full block" />
+        ) : streamKind === 'youtube' ? (
+          <iframe
+            src={toYouTubeEmbedUrl(activeStreamUrl)}
+            title={`${s1} vs ${s2} Live`}
+            className="w-full h-full border-0"
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+          />
+        ) : streamKind === 'iframe' ? (
+          <iframe
+            src={activeStreamUrl}
+            title={`${s1} vs ${s2} Live Stream`}
+            className="w-full h-full border-0"
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+          />
+        ) : (
+          <video
+            ref={videoRef}
+            className="w-full h-full object-contain bg-black"
+            playsInline
+            autoPlay
+            controls
+            muted={isMuted}
+          />
+        )}
+
+        {streamError && (
+          <div className="absolute inset-x-4 top-14 z-30 rounded-xl bg-rose-950/90 border border-rose-500/50 px-3 py-2 text-xs text-rose-100 flex items-center justify-between gap-2">
+            <span>{streamError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setStreamError(null);
+                setPlayerMode('graphics');
+              }}
+              className="px-2 py-1 rounded bg-emerald-600 text-white font-black text-[10px] shrink-0 cursor-pointer"
+            >
+              {lang === 'bn' ? 'টিভি গ্রাফিক্স দেখুন' : 'Use TV Graphics'}
+            </button>
+          </div>
+        )}
+
+        {/* Top-Left & Top-Right Broadcast Channel Watermark */}
+        {showScorebugHud && (
+          <div className="pointer-events-none absolute top-2.5 inset-x-3 flex items-center justify-between gap-2 z-20">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 backdrop-blur-md border border-white/15 shadow-lg">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              <span className="text-[10px] sm:text-xs font-black tracking-wider text-white">
+                CRICFY TV
+              </span>
+              <span className="text-[9px] font-mono font-bold text-amber-300 border-l border-white/20 pl-1.5">
+                HD LIVE
+              </span>
+            </div>
+
+            {isFootball && (
+              <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-950/85 backdrop-blur-md border border-blue-500/35 shadow-lg font-mono text-xs sm:text-sm font-black">
+                <span className="text-blue-300">{s1}</span>
+                <span className="px-2 py-0.5 rounded bg-blue-600 text-white">
+                  {match.footballScore1 ?? 0} - {match.footballScore2 ?? 0}
+                </span>
+                <span className="text-cyan-300">{s2}</span>
+                <span className="text-amber-300 text-[11px] pl-1 border-l border-white/15">
+                  {match.footballMinute || match.footballPeriod || 'LIVE'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Authentic TV Broadcast Scorebug HUD */}
+        {showScorebugHud && (
+          <div className="pointer-events-none absolute bottom-2.5 inset-x-2.5 sm:inset-x-4 z-20 space-y-1">
+            <div className="rounded-xl bg-slate-950/88 backdrop-blur-md border border-white/15 shadow-[0_8px_25px_rgba(0,0,0,0.75)] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              {isFootball ? (
+                <>
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-black">
+                    <span className="text-blue-300">{t1Name}</span>
+                    <span className="px-2 py-0.5 rounded bg-white/10 font-mono text-white">
+                      {match.footballScore1 ?? 0} : {match.footballScore2 ?? 0}
+                    </span>
+                    <span className="text-cyan-300">{t2Name}</span>
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-semibold text-emerald-300 truncate max-w-full">
+                    {(match.footballGoals || []).length > 0
+                      ? (match.footballGoals || [])
+                          .slice(-2)
+                          .map((g) => `⚽ ${g.player} ${g.minute}`)
+                          .join('  •  ')
+                      : match.liveStatusText || (lang === 'bn' ? 'সরাসরি ম্যাচ সম্প্রচার চলছে' : 'Live Match Broadcast')}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5">
+                    <div className="px-2 py-1 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 font-black text-xs sm:text-sm tracking-wide">
+                      {getShortTeamName(match.battingTeam || t1Name, s1)}
+                    </div>
+                    <div className="font-mono font-black text-base sm:text-xl text-white">
+                      {match.score}/{match.wickets}
+                      <span className="text-xs sm:text-sm text-cyan-300 font-bold ml-1.5">
+                        ({ovStr})
+                      </span>
+                    </div>
+                    {match.target && match.target > 0 && (
+                      <span className="text-[10px] sm:text-xs font-bold text-amber-300 bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-md">
+                        TGT {match.target}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 text-[10px] sm:text-xs font-mono">
+                    {activeBatters.b1 && (
+                      <span className="text-emerald-300 font-bold">
+                        {activeBatters.b1.name}* {activeBatters.b1.runs}({activeBatters.b1.balls})
+                      </span>
+                    )}
+                    {activeBatters.b2 && (
+                      <span className="text-slate-300 hidden sm:inline">
+                        {activeBatters.b2.name} {activeBatters.b2.runs}({activeBatters.b2.balls})
+                      </span>
+                    )}
+                    {match.liveBowler && (
+                      <span className="text-cyan-300 border-l border-white/15 pl-2">
+                        ⚾ {match.liveBowler}
+                        {match.liveBowlerStats
+                          ? ` ${match.liveBowlerStats.wickets}-${match.liveBowlerStats.runs}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {match.liveStatusText && (
+              <div className="px-3 py-1 rounded-lg bg-gradient-to-r from-cyan-950/90 via-slate-950/90 to-emerald-950/90 border border-white/10 text-[10px] sm:text-[11px] font-bold text-cyan-200 truncate">
+                {match.liveStatusText}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

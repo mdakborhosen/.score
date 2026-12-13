@@ -209,6 +209,8 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const hlsRef = useRef<Hls | null>(null);
   const ytWasBufferingRef = useRef(false);
   const ytInitialDurationRef = useRef<number | null>(null);
+  const ytBaselineLagRef = useRef<number | null>(null);
+  const ytLastSeekMsRef = useRef(0);
   const ytIsLiveDetectedRef = useRef(false);
   const videoWasBufferingRef = useRef(false);
   const isMutedRef = useRef(isMuted);
@@ -306,17 +308,25 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           ytIsLiveDetectedRef.current ||
           activeSuggestionIsLiveRef.current ||
           Boolean(player.getVideoData?.()?.isLive);
+        const baseline = ytBaselineLagRef.current ?? 8;
         if (onlyIfPausedOrBehind) {
-          if (isLiveStream && dur > 0 && dur - cur > 3.5) {
-            player.seekTo(dur, true);
+          if (
+            isLiveStream &&
+            dur > 0 &&
+            dur - cur > baseline + 8 &&
+            Date.now() - ytLastSeekMsRef.current > 8000
+          ) {
+            ytLastSeekMsRef.current = Date.now();
+            player.seekTo(Math.max(0, dur - 2), true);
           }
-          if (forcePlay && state !== 1) {
+          if (forcePlay && state !== 1 && state !== 3) {
             player.playVideo();
           }
           return;
         }
         if (isLiveStream && dur > 0) {
-          player.seekTo(dur, true);
+          ytLastSeekMsRef.current = Date.now();
+          player.seekTo(Math.max(0, dur - 2), true);
         }
         if (forcePlay) {
           player.playVideo();
@@ -365,9 +375,12 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     let cancelled = false;
     let syncTimer: number | null = null;
     let bufferingStartMs = 0;
+    let hasPlayedOnce = false;
 
     ytWasBufferingRef.current = false;
     ytInitialDurationRef.current = null;
+    ytBaselineLagRef.current = null;
+    ytLastSeekMsRef.current = 0;
     ytIsLiveDetectedRef.current = activeSuggestionIsLiveRef.current;
     setStreamError(null);
     setIsStreamBuffering(true);
@@ -381,24 +394,34 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
       mountNode.style.height = '100%';
       ytHostRef.current.appendChild(mountNode);
 
-      const jumpLiveIfBehind = (player: YTPlayerInstance, maxLagSec: number) => {
+      const inspectLiveMetrics = (player: YTPlayerInstance) => {
+        const dur = player.getDuration?.() || 0;
+        const cur = player.getCurrentTime?.() || 0;
+        if (ytInitialDurationRef.current === null && dur > 0) {
+          ytInitialDurationRef.current = dur;
+        } else if (
+          ytInitialDurationRef.current !== null &&
+          dur - ytInitialDurationRef.current >= 1.5
+        ) {
+          ytIsLiveDetectedRef.current = true;
+        }
+        if (player.getVideoData?.()?.isLive) {
+          ytIsLiveDetectedRef.current = true;
+        }
+        const isLive = ytIsLiveDetectedRef.current || activeSuggestionIsLiveRef.current;
+        return { dur, cur, isLive };
+      };
+
+      const jumpLiveIfBehind = (player: YTPlayerInstance, extraLagSec: number, respectCooldown = true) => {
         try {
-          const dur = player.getDuration?.() || 0;
-          const cur = player.getCurrentTime?.() || 0;
-          if (ytInitialDurationRef.current === null && dur > 0) {
-            ytInitialDurationRef.current = dur;
-          } else if (
-            ytInitialDurationRef.current !== null &&
-            dur - ytInitialDurationRef.current >= 1.0
-          ) {
-            ytIsLiveDetectedRef.current = true;
+          if (respectCooldown && Date.now() - ytLastSeekMsRef.current < 12000) {
+            return;
           }
-          if (player.getVideoData?.()?.isLive) {
-            ytIsLiveDetectedRef.current = true;
-          }
-          const isLive = ytIsLiveDetectedRef.current || activeSuggestionIsLiveRef.current;
-          if (isLive && dur > 0 && dur - cur > maxLagSec) {
-            player.seekTo(dur, true);
+          const { dur, cur, isLive } = inspectLiveMetrics(player);
+          const baseline = ytBaselineLagRef.current ?? 8;
+          if (isLive && dur > 0 && dur - cur > baseline + extraLagSec) {
+            ytLastSeekMsRef.current = Date.now();
+            player.seekTo(Math.max(0, dur - 2), true);
           }
         } catch {}
       };
@@ -434,10 +457,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
               if (isMutedRef.current) p.mute();
               else p.unMute();
               p.playVideo();
-              const d = p.getDuration?.() || 0;
-              if (d > 0) ytInitialDurationRef.current = d;
-              if (p.getVideoData?.()?.isLive) ytIsLiveDetectedRef.current = true;
-              jumpLiveIfBehind(p, 2.5);
+              inspectLiveMetrics(p);
             } catch {}
           },
           onStateChange: (ev) => {
@@ -446,22 +466,35 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
             const state = ev.data;
             // 3 = BUFFERING, 1 = PLAYING, 2 = PAUSED
             if (state === 3) {
-              ytWasBufferingRef.current = true;
-              if (!bufferingStartMs) bufferingStartMs = Date.now();
-              setIsStreamBuffering(true);
+              if (hasPlayedOnce) {
+                ytWasBufferingRef.current = true;
+                if (!bufferingStartMs) bufferingStartMs = Date.now();
+                setIsStreamBuffering(true);
+              }
             } else if (state === 1) {
+              const bufMs = bufferingStartMs ? Date.now() - bufferingStartMs : 0;
               bufferingStartMs = 0;
+              hasPlayedOnce = true;
               setIsStreamBuffering(false);
+              try {
+                const { dur, cur } = inspectLiveMetrics(p);
+                if (ytBaselineLagRef.current === null && dur > 0) {
+                  ytBaselineLagRef.current = Math.max(5, Math.min(25, dur - cur));
+                }
+              } catch {}
               if (ytWasBufferingRef.current) {
                 ytWasBufferingRef.current = false;
-                jumpLiveIfBehind(p, 1.8);
-              } else {
-                jumpLiveIfBehind(p, 4.0);
+                // Only jump to latest live edge if real buffering lasted >= 2.5s
+                if (bufMs >= 2500) {
+                  jumpLiveIfBehind(p, 4, true);
+                }
               }
             } else if (state === 2) {
-              // Prevent accidental pause — keep broadcast playing at live edge
+              // Prevent accidental pause — keep broadcast playing
               try {
-                jumpLiveIfBehind(p, 1.5);
+                if (hasPlayedOnce) {
+                  jumpLiveIfBehind(p, 6, true);
+                }
                 p.playVideo();
               } catch {}
             } else if (state === -1 || state === 5) {
@@ -484,24 +517,28 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
       ytPlayerRef.current = player;
 
-      // Continuous live-edge watchdog: drops buffered lag & recovers stalled buffering to latest live
+      // Live-edge watchdog: only jumps if playback genuinely drifted far behind baseline or stalled > 7s
       syncTimer = window.setInterval(() => {
-        if (cancelled || !ytPlayerRef.current) return;
+        if (cancelled || !ytPlayerRef.current || !hasPlayedOnce) return;
         const p = ytPlayerRef.current;
         try {
           const st = p.getPlayerState?.();
-          if (st === 3 && bufferingStartMs && Date.now() - bufferingStartMs > 4000) {
+          const { dur, cur } = inspectLiveMetrics(p);
+          if (st === 1 && ytBaselineLagRef.current === null && dur > 0) {
+            ytBaselineLagRef.current = Math.max(5, Math.min(25, dur - cur));
+          }
+          if (st === 3 && bufferingStartMs && Date.now() - bufferingStartMs > 7000) {
             bufferingStartMs = Date.now();
-            jumpLiveIfBehind(p, 0.5);
+            jumpLiveIfBehind(p, 2, true);
             p.playVideo();
           } else if (st === 1) {
-            jumpLiveIfBehind(p, 4.0);
+            jumpLiveIfBehind(p, 10, true);
           } else if (st === 2) {
-            jumpLiveIfBehind(p, 1.5);
+            jumpLiveIfBehind(p, 6, true);
             p.playVideo();
           }
         } catch {}
-      }, 2000);
+      }, 3000);
     });
 
     return () => {
@@ -577,8 +614,8 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         hls = new Hls({
           enableWorker: true,
           lowLatencyMode: true,
-          liveSyncDurationCount: 1,
-          liveMaxLatencyDurationCount: 2.5,
+          liveSyncDurationCount: 2,
+          liveMaxLatencyDurationCount: 4,
           maxLiveSyncPlaybackRate: 1.5,
           backBufferLength: 0,
         });
@@ -612,11 +649,11 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     }
 
     const syncInterval = window.setInterval(() => {
-      snapVideoToLiveEdge(3.0);
+      snapVideoToLiveEdge(5.0);
       if (video.paused) {
         video.play().catch(() => {});
       }
-    }, 2000);
+    }, 3000);
 
     return () => {
       window.clearInterval(syncInterval);

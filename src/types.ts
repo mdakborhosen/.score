@@ -152,6 +152,9 @@ export type MatchState = {
   liveBowler?: string;
   liveBowlerStats?: BowlerStats;
   liveBallEvent?: string;
+  liveDramaEvent?: 'review' | 'catch_drop' | 'appeal' | null;
+  liveDramaEventAt?: number;
+  liveDramaText?: string;
   isUpcoming?: boolean;
   isFinished?: boolean;
   finishedAt?: number;

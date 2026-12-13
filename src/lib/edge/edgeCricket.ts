@@ -20,6 +20,8 @@ import {
   isPlaceholderCricketTeam,
   matchCricketTeamToken,
   formatCricketTeamSlug,
+  detectLiveDramaEvent,
+  type LiveDramaEventKind,
 } from './edgeShared';
 import { parseFootballFromHtmlEdge, parseFootballMatchEdge } from './edgeFootball';
 
@@ -743,6 +745,8 @@ export async function parseCricketMatchEdge(
   let onStrikeIdx: number | undefined;
   let liveBowlerStats: any;
   let liveBallEvent: string | undefined;
+  let liveDramaEvent: LiveDramaEventKind | undefined;
+  let liveDramaText: string | undefined;
   let lastWicketBatter: string | undefined;
   let lastWicketMethod: string | undefined;
   let hasCrexSc4Started = false;
@@ -1189,13 +1193,25 @@ export async function parseCricketMatchEdge(
         if (/\b(?:won\s+by|match\s+tied|match\s+drawn|no\s+result|abandoned|completed)\b/i.test(candB) || candB.includes('🏆')) {
           isFinishedMatch = true;
         }
+        const dramaFromSv3 = detectLiveDramaEvent(candB, sv3.comment1);
+        if (dramaFromSv3) {
+          liveDramaEvent = dramaFromSv3;
+          liveDramaText = candB;
+        }
         if (/^(?:run|runs|boundary\s*check|over|ov)$/i.test(candB) && sv3LastBallToken) {
           liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
         } else {
           liveBallEvent = normalizeCricketBallToken(candB, sv3LastWicketMethod);
         }
-      } else if (sv3LastBallToken) {
-        liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
+      } else {
+        const dramaFromComment = detectLiveDramaEvent(typeof sv3.comment1 === 'string' ? sv3.comment1 : '');
+        if (dramaFromComment) {
+          liveDramaEvent = dramaFromComment;
+          liveDramaText = String(sv3.comment1 || '').trim();
+        }
+        if (sv3LastBallToken) {
+          liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
+        }
       }
 
       if (typeof sv3.mt === 'string') {
@@ -2410,6 +2426,8 @@ export async function parseCricketMatchEdge(
     lastWicketBatter,
     lastWicketMethod,
     liveBallEvent: upcomingDetected ? undefined : liveBallEvent,
+    liveDramaEvent: upcomingDetected ? undefined : (liveDramaEvent || detectLiveDramaEvent(liveBallEvent, statusText)),
+    liveDramaText: upcomingDetected ? undefined : liveDramaText,
     lastUpdated: new Date().toLocaleTimeString(),
   };
 }

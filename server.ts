@@ -11,6 +11,7 @@ import * as cheerio from "cheerio";
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import { INITIAL_SPORTS_NEWS, type SportsNewsArticle } from "./data/sportsNewsData.ts";
 import { searchYouTubeLiveMatches } from "./src/lib/edge/youtubeLiveSearch.ts";
+import { detectLiveDramaEvent, type LiveDramaEventKind } from "./src/lib/edge/edgeShared.ts";
 
 dotenv.config();
 
@@ -4340,6 +4341,8 @@ async function parseLiveCricketUrlCore(
   let onStrikeIdx: number | undefined = undefined;
   let liveBowlerStats: any = undefined;
   let liveBallEvent: string | undefined = undefined;
+  let liveDramaEvent: LiveDramaEventKind | undefined = undefined;
+  let liveDramaText: string | undefined = undefined;
   let lastWicketBatter: string | undefined = undefined;
   let lastWicketMethod: string | undefined = undefined;
   let hasCrexSc4Started = false;
@@ -4819,6 +4822,11 @@ async function parseLiveCricketUrlCore(
         if (/\b(?:won\s+by|match\s+tied|match\s+drawn|no\s+result|abandoned|completed)\b/i.test(candB) || candB.includes("🏆")) {
           isFinishedMatch = true;
         }
+        const dramaFromSv3 = detectLiveDramaEvent(candB, typeof sv3.comment1 === "string" ? sv3.comment1 : "");
+        if (dramaFromSv3) {
+          liveDramaEvent = dramaFromSv3;
+          liveDramaText = candB;
+        }
         // If sv3.B is generic "Run", "Over", or "Boundary Check", prefer the actual last ball token if available
         if (/^(?:run|runs|boundary\s*check)$/i.test(candB) && sv3LastBallToken) {
           liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
@@ -4827,8 +4835,15 @@ async function parseLiveCricketUrlCore(
         } else {
           liveBallEvent = normalizeCricketBallToken(candB, sv3LastWicketMethod);
         }
-      } else if (sv3LastBallToken) {
-        liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
+      } else {
+        const dramaFromComment = detectLiveDramaEvent(typeof sv3.comment1 === "string" ? sv3.comment1 : "");
+        if (dramaFromComment) {
+          liveDramaEvent = dramaFromComment;
+          liveDramaText = String(sv3.comment1 || "").trim();
+        }
+        if (sv3LastBallToken) {
+          liveBallEvent = normalizeCricketBallToken(sv3LastBallToken, sv3LastWicketMethod);
+        }
       }
 
       if (typeof sv3.mt === "string") {
@@ -6187,6 +6202,8 @@ async function parseLiveCricketUrlCore(
     lastWicketBatter,
     lastWicketMethod,
     liveBallEvent: upcomingDetected ? undefined : liveBallEvent,
+    liveDramaEvent: upcomingDetected ? undefined : (liveDramaEvent || detectLiveDramaEvent(liveBallEvent, statusText)),
+    liveDramaText: upcomingDetected ? undefined : liveDramaText,
     lastUpdated: new Date().toLocaleTimeString()
   };
 

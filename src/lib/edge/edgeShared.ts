@@ -1085,3 +1085,49 @@ export function formatGoalMinuteStr(rawMin?: string): string {
   if (!rawMin) return "45'";
   return String(rawMin).trim().replace(/['’]\s*\+\s*(\d+)\s*['’]?/, "+$1'");
 }
+
+export type LiveDramaEventKind = 'review' | 'catch_drop' | 'appeal';
+
+export function detectLiveDramaEvent(
+  ...inputs: Array<string | undefined | null>
+): LiveDramaEventKind | undefined {
+  const combined = inputs
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' | ');
+  if (!combined) return undefined;
+
+  // Catch Drop
+  if (
+    /\b(?:catch\s*drop(?:ped)?|drop(?:ped)?\s*catch|dropped\b|put\s*down|missed\s*(?:a\s*)?catch|chance\s*missed)\b/i.test(combined) ||
+    /^drop!?$/i.test(combined) ||
+    /ক্যাচ\s*(?:ড্রপ|মিস)/i.test(combined)
+  ) {
+    return 'catch_drop';
+  }
+
+  // Review (DRS / 3rd Umpire / Boundary Check / VAR)
+  const sanitizedForReview = combined.replace(
+    /\b(?:no\s+reviews?|reviews?\s*(?:left|remaining)|match\s+(?:review|preview))\b/gi,
+    ''
+  );
+  if (
+    /\b(?:3rd\s*umpire|third\s*umpire|umpire\s*review|player\s*review|batting\s*review|bowling\s*review|drs(?:\s*review|\s*check)?|boundary\s*check|run\s*out\s*check|stumping\s*check|catch\s*check|var(?:\s*(?:check|review|decision))?|referral|review)\b/i.test(
+      sanitizedForReview
+    ) ||
+    /রিভিউ|থার্ড\s*আম্পায়ার/i.test(combined)
+  ) {
+    return 'review';
+  }
+
+  // Appeal (Howzat / Loud appeal)
+  if (
+    /\b(?:loud\s*appeal|appeal(?:ing|ed)?|howzat)\b/i.test(combined) ||
+    /আবেদন|আপিল/i.test(combined)
+  ) {
+    return 'appeal';
+  }
+
+  return undefined;
+}
+

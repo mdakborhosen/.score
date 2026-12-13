@@ -185,6 +185,23 @@ export const MatchQuickActionMenu: React.FC<MatchQuickActionMenuProps> = ({
     setIsOpen(false);
   };
 
+  const applyQuickDramaEvent = (kind: 'review' | 'catch_drop' | 'appeal') => {
+    const labelMap = {
+      review: lang === 'bn' ? 'Review 🔍' : 'Review 🔍',
+      catch_drop: lang === 'bn' ? 'Catch Drop 🧤' : 'Catch Drop 🧤',
+      appeal: lang === 'bn' ? 'Appeal 🗣️' : 'Appeal 🗣️',
+    };
+    const label = labelMap[kind];
+    onUpdateMatch((prev) => ({
+      ...prev,
+      liveDramaEvent: kind,
+      liveDramaEventAt: Date.now(),
+      liveDramaText: label,
+      liveBallEvent: prev.sport === 'football' ? prev.liveBallEvent : label,
+    }));
+    setIsOpen(false);
+  };
+
   return (
     <div
       ref={menuRef}
@@ -317,6 +334,13 @@ export const MatchQuickActionMenu: React.FC<MatchQuickActionMenuProps> = ({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => applyQuickDramaEvent('review')}
+                className="w-full py-1 px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[10px] font-black cursor-pointer transition-all"
+              >
+                🔍 {lang === 'bn' ? 'VAR / রিভিউ অ্যালার্ট' : 'VAR / Review Alert'}
+              </button>
             </div>
           ) : (
             <div className="pt-1.5 border-t border-white/10 space-y-1.5">
@@ -343,6 +367,29 @@ export const MatchQuickActionMenu: React.FC<MatchQuickActionMenuProps> = ({
                     {btn.label}
                   </button>
                 ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() => applyQuickDramaEvent('review')}
+                  className="py-1 px-1 rounded-md text-[9px] font-black border bg-sky-500/15 hover:bg-sky-500/30 text-sky-200 border-sky-400/35 cursor-pointer transition-all active:scale-95 truncate"
+                >
+                  🔍 {lang === 'bn' ? 'রিভিউ' : 'Review'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickDramaEvent('catch_drop')}
+                  className="py-1 px-1 rounded-md text-[9px] font-black border bg-orange-500/15 hover:bg-orange-500/30 text-orange-200 border-orange-400/35 cursor-pointer transition-all active:scale-95 truncate"
+                >
+                  🧤 {lang === 'bn' ? 'ড্রপ' : 'Drop'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyQuickDramaEvent('appeal')}
+                  className="py-1 px-1 rounded-md text-[9px] font-black border bg-violet-500/15 hover:bg-violet-500/30 text-violet-200 border-violet-400/35 cursor-pointer transition-all active:scale-95 truncate"
+                >
+                  🗣️ {lang === 'bn' ? 'আপিল' : 'Appeal'}
+                </button>
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {([

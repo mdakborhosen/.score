@@ -36,6 +36,9 @@ import { LiveMatchVideoAnimation } from './LiveMatchVideoAnimation';
 import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
 import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
 import { MatchQuickActionMenu } from './MatchQuickActionMenu';
+import { InningsComparisonChart } from './InningsComparisonChart';
+import { MatchPhaseAnalytics } from './MatchPhaseAnalytics';
+import { MatchHighlightsLog, HighlightMomentItem } from './MatchHighlightsLog';
 import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
 import { cn } from '@/lib/utils';
 import {
@@ -90,6 +93,7 @@ interface CricketMatchArenaProps {
   onMoveToSection?: (section: 'live' | 'upcoming' | 'finished') => void;
   onDeleteMatch?: () => void;
   onOpenPlayerProfile?: (playerName: string, teamName?: string) => void;
+  highlightMoments?: HighlightMomentItem[];
   resolvedBattingInfo: {
     cleanT1: string;
     cleanT2: string;
@@ -134,6 +138,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   onMoveToSection,
   onDeleteMatch,
   onOpenPlayerProfile,
+  highlightMoments = [],
   resolvedBattingInfo
 }) => {
   const [showCricfyTv, setShowCricfyTv] = useState<boolean>(() => {
@@ -170,6 +175,9 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   const [showPerformanceSummary, setShowPerformanceSummary] = useState(false);
   const [showWicketAnalysis, setShowWicketAnalysis] = useState(false);
   const [showCommentaryH2H, setShowCommentaryH2H] = useState(false);
+  const [showInningsComparison, setShowInningsComparison] = useState(false);
+  const [showPhaseAnalytics, setShowPhaseAnalytics] = useState(false);
+  const [showHighlightsLog, setShowHighlightsLog] = useState(false);
 
   // Inline editors state
   const [isEditingOversInline, setIsEditingOversInline] = useState(false);
@@ -3332,6 +3340,45 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
 
               <button
                 type="button"
+                onClick={() => setShowInningsComparison(prev => !prev)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 border cursor-pointer transition-all ${
+                  showInningsComparison
+                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-md shadow-emerald-500/25'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+                }`}
+              >
+                <TrendingUp size={12} />
+                <span>{lang === 'bn' ? 'ওয়ার্ম ও ম্যানহাটন' : 'Worm & Manhattan'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowPhaseAnalytics(prev => !prev)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 border cursor-pointer transition-all ${
+                  showPhaseAnalytics
+                    ? 'bg-sky-600 text-white border-sky-400 shadow-md shadow-sky-500/25'
+                    : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border-sky-400/40'
+                }`}
+              >
+                <Target size={12} />
+                <span>{lang === 'bn' ? 'পাওয়ারপ্লে ও প্রেডিক্টর' : 'Phases & Predictor'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowHighlightsLog(prev => !prev)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1.5 border cursor-pointer transition-all ${
+                  showHighlightsLog
+                    ? 'bg-amber-600 text-white border-amber-400 shadow-md shadow-amber-500/25'
+                    : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-400/40'
+                }`}
+              >
+                <Sparkles size={12} />
+                <span>{lang === 'bn' ? 'হাইলাইটস লগ' : 'Highlights Log'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => exportMatchScorecardPng(match, lang)}
                 className="px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-1 border bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/40 cursor-pointer transition-all"
                 title={lang === 'bn' ? 'স্কোরকার্ড PNG ইমেজ ডাউনলোড করুন' : 'Download Scorecard PNG'}
@@ -3360,6 +3407,31 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
               </div>
             )}
           </div>
+
+          {showInningsComparison && (
+            <InningsComparisonChart
+              match={match}
+              lang={lang}
+              onClose={() => setShowInningsComparison(false)}
+            />
+          )}
+
+          {showPhaseAnalytics && (
+            <MatchPhaseAnalytics
+              match={match}
+              lang={lang}
+              onClose={() => setShowPhaseAnalytics(false)}
+            />
+          )}
+
+          {showHighlightsLog && (
+            <MatchHighlightsLog
+              match={match}
+              moments={highlightMoments}
+              lang={lang}
+              onClose={() => setShowHighlightsLog(false)}
+            />
+          )}
 
           {showCommentaryH2H && (
             <MatchCommentaryAndH2H

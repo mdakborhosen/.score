@@ -5,6 +5,7 @@
  */
 
 import { enrichRecentOversWithDismissals, isGenericWicketToken, classifyCricketDismissalLabel } from '../utils/batterStatsSync';
+import { detectLiveDramaEvent, type LiveDramaEventKind } from './edge/edgeShared';
 
 export interface ClientParsedLiveScore {
   success: boolean;
@@ -30,6 +31,8 @@ export interface ClientParsedLiveScore {
   recentOvers?: Array<{ overNumber?: number; balls: string[] }>;
   lastBallSymbol?: string;
   liveBallEvent?: string;
+  liveDramaEvent?: LiveDramaEventKind;
+  liveDramaText?: string;
   batsmen?: Array<{ name: string; runs: number; balls: number; fours: number; sixes: number; isOut?: boolean; wicketType?: string }>;
   battingStats?: Array<{ name: string; runs: number; balls: number; fours: number; sixes: number; isOut?: boolean; yetToBat?: boolean; wicketType?: string }>;
   team1BattingStats?: Array<{ name: string; runs: number; balls: number; fours: number; sixes: number; isOut?: boolean; yetToBat?: boolean; wicketType?: string }>;
@@ -415,6 +418,8 @@ export function parseClientCricketHtml(
       const recentOvers: Array<{ overNumber?: number; balls: string[] }> = [];
       let statusText = '';
       let liveBallEvent: string | undefined;
+      let liveDramaEvent: LiveDramaEventKind | undefined;
+      let liveDramaText: string | undefined;
       let lastWicketBatter: string | undefined;
       let lastWicketMethod: string | undefined;
       let isFinished = false;
@@ -514,9 +519,20 @@ export function parseClientCricketHtml(
           if (/\b(?:won\s+by|match\s+tied|match\s+drawn|no\s+result|abandoned|completed)\b/i.test(candB) || candB.includes('🏆')) {
             isFinished = true;
           }
+          const dramaFromSv3 = detectLiveDramaEvent(candB, sv3.comment1);
+          if (dramaFromSv3) {
+            liveDramaEvent = dramaFromSv3;
+            liveDramaText = candB;
+          }
           liveBallEvent = /^(?:run|runs|over|ov|boundary\s*check)$/i.test(candB) && recentBalls.length > 0
             ? recentBalls[recentBalls.length - 1]
             : normalizeCricketBallTokenClient(candB, lastWicketMethod || '');
+        } else {
+          const dramaFromComment = detectLiveDramaEvent(typeof sv3.comment1 === 'string' ? sv3.comment1 : '');
+          if (dramaFromComment) {
+            liveDramaEvent = dramaFromComment;
+            liveDramaText = String(sv3.comment1 || '').trim();
+          }
         }
       }
 
@@ -989,6 +1005,8 @@ export function parseClientCricketHtml(
           recentOvers: finalRecentOvers && finalRecentOvers.length > 0 ? finalRecentOvers : undefined,
           lastBallSymbol: finalRecentBalls[finalRecentBalls.length - 1],
           liveBallEvent: finalLiveBallEvent,
+          liveDramaEvent: liveDramaEvent || detectLiveDramaEvent(finalLiveBallEvent, statusText),
+          liveDramaText,
           batsmen: batsmen.length > 0 ? batsmen : undefined,
           battingStats: cleanActiveBat.length > 0 ? cleanActiveBat : undefined,
           team1BattingStats: team1BattingStats.length > 0 ? team1BattingStats : undefined,

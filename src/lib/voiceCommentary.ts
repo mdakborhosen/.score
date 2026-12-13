@@ -10,6 +10,9 @@ export type MatchChimeKind =
   | 'century'
   | 'hat_trick'
   | 'red_card'
+  | 'review'
+  | 'catch_drop'
+  | 'appeal'
   | 'run';
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -132,6 +135,22 @@ export function playMatchChime(kind: MatchChimeKind): void {
     } else if (kind === 'wicket' || kind === 'red_card') {
       playNote(440.0, 0, 0.13, 'sawtooth', 0.065);
       playNote(311.13, 0.12, 0.26, 'sawtooth', 0.06);
+    } else if (kind === 'review') {
+      // Suspenseful DRS / Third Umpire / VAR sonar cadence
+      playNote(587.33, 0, 0.11, 'sine', 0.08);
+      playNote(783.99, 0.12, 0.11, 'sine', 0.085);
+      playNote(587.33, 0.24, 0.11, 'sine', 0.08);
+      playNote(880.0, 0.36, 0.24, 'triangle', 0.09);
+    } else if (kind === 'catch_drop') {
+      // Dramatic descending slip-drop tone
+      playNote(523.25, 0, 0.11, 'triangle', 0.085);
+      playNote(392.0, 0.11, 0.13, 'triangle', 0.08);
+      playNote(261.63, 0.23, 0.28, 'sine', 0.085);
+    } else if (kind === 'appeal') {
+      // Urgent rising umpire-appeal double strike
+      playNote(659.25, 0, 0.09, 'triangle', 0.085);
+      playNote(880.0, 0.1, 0.11, 'triangle', 0.095);
+      playNote(1046.5, 0.21, 0.22, 'sine', 0.095);
     } else {
       playNote(660, 0, 0.07, 'sine', 0.03);
     }
@@ -491,3 +510,49 @@ export function announceCelebrationEvent(opts: {
     sendMatchNotification(notifTitle, celebration.subLabel || scoreSummary || notifTitle);
   }
 }
+
+export function announceDramaEvent(opts: {
+  kind: 'review' | 'catch_drop' | 'appeal';
+  team?: string;
+  detail?: string;
+  scoreSummary?: string;
+  lang: 'bn' | 'en';
+  voiceEnabled: boolean;
+  soundEnabled: boolean;
+  notificationsEnabled: boolean;
+  eventKey?: string;
+}): void {
+  const { kind, team, detail, scoreSummary, lang, voiceEnabled, soundEnabled, notificationsEnabled, eventKey } = opts;
+
+  let bnText = '';
+  let enText = '';
+  let notifTitle = '';
+
+  if (kind === 'review') {
+    bnText = `আম্পায়ার রিভিউ! থার্ড আম্পায়ার যাচাই করছেন। ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    enText = `Umpire Review! Third umpire check underway. ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    notifTitle = lang === 'bn' ? '🔍 আম্পায়ার রিভিউ!' : '🔍 UMPIRE REVIEW!';
+  } else if (kind === 'catch_drop') {
+    bnText = `ক্যাচ ড্রপ! গুরুত্বপূর্ণ সুযোগ হাতছাড়া হলো! ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    enText = `Catch dropped! Crucial chance missed! ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    notifTitle = lang === 'bn' ? '🧤 ক্যাচ ড্রপ!' : '🧤 CATCH DROPPED!';
+  } else if (kind === 'appeal') {
+    bnText = `জোরালো আপিল! আউটের আবেদন হয়েছে! ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    enText = `Loud appeal! Howzat! ${team ? `${team} ` : ''}${scoreSummary || ''}`.trim();
+    notifTitle = lang === 'bn' ? '🗣️ জোরালো আপিল!' : '🗣️ LOUD APPEAL!';
+  }
+
+  if (soundEnabled) {
+    playMatchChime(kind);
+  }
+
+  if (voiceEnabled && (bnText || enText)) {
+    const primary = lang === 'bn' ? bnText : enText;
+    speakCommentary(primary, lang, enText, eventKey || `${kind}-${team || ''}-${scoreSummary || ''}`);
+  }
+
+  if (notificationsEnabled && notifTitle) {
+    sendMatchNotification(notifTitle, detail || scoreSummary || notifTitle);
+  }
+}
+

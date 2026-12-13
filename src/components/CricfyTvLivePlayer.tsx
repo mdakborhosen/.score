@@ -44,6 +44,7 @@ interface CricfyPlayerPrefs {
   isMuted: boolean;
   autoPipEnabled: boolean;
   eventBannersEnabled: boolean;
+  showBroadcastTicker: boolean;
 }
 
 function readCricfyPrefs(): CricfyPlayerPrefs {
@@ -56,6 +57,7 @@ function readCricfyPrefs(): CricfyPlayerPrefs {
         isMuted: typeof parsed?.isMuted === 'boolean' ? parsed.isMuted : false,
         autoPipEnabled: typeof parsed?.autoPipEnabled === 'boolean' ? parsed.autoPipEnabled : true,
         eventBannersEnabled: typeof parsed?.eventBannersEnabled === 'boolean' ? parsed.eventBannersEnabled : true,
+        showBroadcastTicker: typeof parsed?.showBroadcastTicker === 'boolean' ? parsed.showBroadcastTicker : true,
       };
     }
   } catch {}
@@ -64,6 +66,7 @@ function readCricfyPrefs(): CricfyPlayerPrefs {
     isMuted: false,
     autoPipEnabled: true,
     eventBannersEnabled: true,
+    showBroadcastTicker: true,
   };
 }
 
@@ -252,6 +255,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(initialPrefs.isMuted);
   const [autoPipEnabled, setAutoPipEnabled] = useState<boolean>(initialPrefs.autoPipEnabled);
   const [eventBannersEnabled, setEventBannersEnabled] = useState<boolean>(initialPrefs.eventBannersEnabled);
+  const [showBroadcastTicker, setShowBroadcastTicker] = useState<boolean>(initialPrefs.showBroadcastTicker);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -317,10 +321,11 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
           isMuted,
           autoPipEnabled,
           eventBannersEnabled,
+          showBroadcastTicker,
         })
       );
     } catch {}
-  }, [showScorebugHud, isMuted, autoPipEnabled, eventBannersEnabled]);
+  }, [showScorebugHud, isMuted, autoPipEnabled, eventBannersEnabled, showBroadcastTicker]);
 
   // Reset failed-stream history when switching match, and restore remembered stream URL for the match if unset
   useEffect(() => {
@@ -1482,6 +1487,25 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowBroadcastTicker((prev) => !prev)}
+              className={cn(
+                'px-2 py-1 rounded-lg border text-[10px] font-bold cursor-pointer transition-all flex items-center gap-1',
+                showBroadcastTicker
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'
+              )}
+              title={
+                showBroadcastTicker
+                  ? (lang === 'bn' ? 'ব্রডকাস্ট স্কোর টিকার চালু আছে' : 'Broadcast Score Ticker ON')
+                  : (lang === 'bn' ? 'ব্রডকাস্ট স্কোর টিকার চালু করুন' : 'Enable Broadcast Score Ticker')
+              }
+            >
+              <Radio size={11} />
+              <span>{lang === 'bn' ? 'টিকার' : 'Ticker'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowScorebugHud((prev) => !prev)}
               className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 cursor-pointer"
               title={showScorebugHud ? 'Hide TV Scoreboard HUD' : 'Show TV Scoreboard HUD'}
@@ -1672,9 +1696,9 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         );
 
         return (
-          <div ref={viewportSlotRef} className="relative w-full aspect-video bg-black">
+          <div ref={viewportSlotRef} className="relative w-full bg-black">
             {isFloatingMini && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/95 border-y border-cyan-500/20 px-4 text-center">
+              <div className="w-full aspect-video flex flex-col items-center justify-center gap-2 bg-slate-950/95 border-y border-cyan-500/20 px-4 text-center">
                 <div className="flex items-center gap-1.5 text-xs font-black text-cyan-300">
                   <PictureInPicture2 size={15} className="animate-pulse" />
                   <span>
@@ -1700,7 +1724,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                 'bg-black overflow-hidden select-none',
                 isFloatingMini
                   ? 'fixed bottom-3 right-3 z-[250] w-[235px] sm:w-[310px] aspect-video rounded-xl border-2 border-cyan-400/80 shadow-[0_18px_45px_rgba(0,0,0,0.9)]'
-                  : 'relative w-full h-full'
+                  : 'relative w-full aspect-video'
               )}
             >
         {streamKind === 'graphics' ? (
@@ -1959,7 +1983,157 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
             )}
           </div>
         )}
+        {/* Fullscreen Overlay Broadcast Ticker */}
+        {showBroadcastTicker && isFullscreen && (
+          <div className="pointer-events-none absolute bottom-0 inset-x-0 z-30 bg-slate-950/92 backdrop-blur-md border-t border-white/15 px-3 py-1.5 flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums text-white">
+            {isFootball ? (
+              <>
+                <div className="flex items-center gap-2 font-bold truncate">
+                  <span className="text-cyan-300">{s1}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white font-black">
+                    {match.footballScore1 ?? 0} - {match.footballScore2 ?? 0}
+                  </span>
+                  <span className="text-cyan-300">{s2}</span>
+                  <span className="text-amber-300">{match.footballMinute || match.footballPeriod || 'LIVE'}</span>
+                </div>
+                <span className="text-slate-300 truncate font-sans">
+                  {match.liveStatusText || ''}
+                </span>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-black">
+                    {getShortTeamName(match.battingTeam || t1Name, s1)}
+                  </span>
+                  <span className="font-black text-white">
+                    {match.score}/{match.wickets} ({ovStr})
+                  </span>
+                  <span className="text-emerald-300">
+                    CRR {(match.balls || 0) > 0 ? (((match.score || 0) / (match.balls || 1)) * bpo).toFixed(2) : '0.00'}
+                  </span>
+                  {match.target && match.target > 0 && (
+                    <span className="text-amber-300">
+                      Need {Math.max(0, match.target - (match.score || 0))} off {Math.max(0, (match.maxOvers || 20) * bpo - (match.balls || 0))}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 overflow-hidden">
+                  {(match.liveRecentBalls || []).slice(-6).map((b, i) => (
+                    <span
+                      key={`fs-tk-b-${i}`}
+                      className={cn(
+                        'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black',
+                        String(b).toUpperCase() === 'W'
+                          ? 'bg-rose-600 text-white'
+                          : String(b) === '6'
+                            ? 'bg-amber-500 text-slate-950'
+                            : String(b) === '4'
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'bg-slate-800 text-slate-200'
+                      )}
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
             </div>
+
+            {/* Docked Live Broadcast Ticker Strip directly below the video stage */}
+            {showBroadcastTicker && !isFullscreen && !isFloatingMini && (
+              <div className="w-full bg-slate-950 border-t border-white/10 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-white">
+                {isFootball ? (
+                  <>
+                    <div className="flex items-center gap-2 font-bold">
+                      <span className="text-cyan-300">{s1}</span>
+                      <span className="px-2 py-0.5 rounded bg-blue-600 text-white font-black">
+                        {match.footballScore1 ?? 0} - {match.footballScore2 ?? 0}
+                      </span>
+                      <span className="text-cyan-300">{s2}</span>
+                      <span className="text-amber-300 border-l border-white/15 pl-2">
+                        {match.footballMinute || match.footballPeriod || 'LIVE'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-slate-300 font-sans truncate max-w-full">
+                      {(match.footballGoals || []).length > 0
+                        ? (match.footballGoals || [])
+                            .slice(-2)
+                            .map((g) => `⚽ ${g.player} ${g.minute}`)
+                            .join(' · ')
+                        : match.liveStatusText || (lang === 'bn' ? 'লাইভ ম্যাচ' : 'Live Match')}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-black">
+                        {getShortTeamName(match.battingTeam || t1Name, s1)}
+                      </span>
+                      <span className="font-black text-white">
+                        {match.score}/{match.wickets}
+                        <span className="text-cyan-300 ml-1">({ovStr})</span>
+                      </span>
+                      <span className="text-emerald-300 font-bold">
+                        CRR {(match.balls || 0) > 0 ? (((match.score || 0) / (match.balls || 1)) * bpo).toFixed(2) : '0.00'}
+                      </span>
+                      {match.target && match.target > 0 && (() => {
+                        const remRuns = Math.max(0, match.target - (match.score || 0));
+                        const remBalls = Math.max(0, (match.maxOvers || 20) * bpo - (match.balls || 0));
+                        const rrr = remBalls > 0 ? ((remRuns / remBalls) * bpo).toFixed(2) : '—';
+                        return (
+                          <span className="text-amber-300 font-bold border-l border-white/15 pl-2">
+                            {lang === 'bn'
+                              ? `দরকার ${remRuns} (${remBalls} বলে) · RRR ${rrr}`
+                              : `Need ${remRuns} off ${remBalls}b · RRR ${rrr}`}
+                          </span>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                      {activeBatters.b1 && (
+                        <span className="text-emerald-200 font-sans font-semibold whitespace-nowrap">
+                          {activeBatters.b1.name}* {activeBatters.b1.runs}({activeBatters.b1.balls})
+                        </span>
+                      )}
+                      {match.liveBowler && (
+                        <span className="text-cyan-200 font-sans whitespace-nowrap hidden sm:inline">
+                          · {match.liveBowler}
+                        </span>
+                      )}
+                      {(match.liveRecentBalls || []).length > 0 && (
+                        <div className="flex items-center gap-1 border-l border-white/15 pl-2">
+                          {(match.liveRecentBalls || []).slice(-6).map((b, i) => {
+                            const up = String(b || '').toUpperCase().trim();
+                            return (
+                              <span
+                                key={`tk-b-${i}`}
+                                className={cn(
+                                  'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0',
+                                  up === 'W' || up.includes('OUT')
+                                    ? 'bg-rose-600 text-white'
+                                    : up === '6'
+                                      ? 'bg-amber-500 text-slate-950'
+                                      : up === '4'
+                                        ? 'bg-emerald-500 text-slate-950'
+                                        : 'bg-slate-800 text-slate-200'
+                                )}
+                              >
+                                {b}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}

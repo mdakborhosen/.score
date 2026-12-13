@@ -99,7 +99,9 @@ import {
   BarChart3,
   User,
   CloudRain,
-  Volume2
+  Volume2,
+  Columns2,
+  Star
 } from 'lucide-react';
 import { INITIAL_SPORTS_NEWS, SportsNewsArticle } from '../data/sportsNewsData';
 import { toast } from 'sonner';
@@ -147,13 +149,19 @@ import { CricketCelebrationOverlay, CelebrationState, detectCricketCelebration, 
 import { DlsCalculatorModal } from './components/DlsCalculatorModal';
 import { TournamentPointsModal } from './components/TournamentPointsModal';
 import { CricfyTvLivePlayer } from './components/CricfyTvLivePlayer';
+import { DualLiveMatchView } from './components/DualLiveMatchView';
+import { FavoriteTeamsReminderModal } from './components/FavoriteTeamsReminderModal';
+import { HighlightMomentItem } from './components/MatchHighlightsLog';
 import {
   announceCricketBallEvent,
   announceCelebrationEvent,
+  announceDramaEvent,
   requestMatchNotificationPermission,
   playMatchChime,
+  sendMatchNotification,
   speakCommentary
 } from './lib/voiceCommentary';
+import { detectLiveDramaEvent } from './lib/edge/edgeShared';
 import { fetchLiveMatchDirectClient, fetchClientFootballLive, extractFootballTeamsFromUrlClient } from './lib/clientLiveMatchSync';
 import { CricketAppStateBackup, uploadBackupToGoogleDrive, getDailyBackupFileName, getTodayDateKey } from './lib/googleDrive';
 import { getCachedAccessToken, signInWithGoogle } from './lib/googleCalendar';
@@ -3733,6 +3741,8 @@ export default function App() {
               liveRecentBalls: isUpc ? [] : (Array.isArray(live.recentBalls) && live.recentBalls.length > 0 ? live.recentBalls : m.liveRecentBalls),
               liveRecentOvers: isUpc ? [] : (live.recentOvers !== undefined ? live.recentOvers : m.liveRecentOvers),
               liveBallEvent: isUpc ? undefined : (live.liveBallEvent || m.liveBallEvent),
+              liveDramaEvent: isUpc ? null : (live.liveDramaEvent || detectLiveDramaEvent(live.liveBallEvent, live.statusText) || null),
+              liveDramaText: isUpc ? undefined : (live.liveDramaText || undefined),
             };
           }));
         }
@@ -5268,10 +5278,10 @@ export default function App() {
   const [autoSwipeProgress, setAutoSwipeProgress] = useState(0);
 
   // View mode for top live matches (persisted in localStorage, default 'single')
-  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'single'>(() => {
+  const [matchLineupView, setMatchLineupView] = useState<'lineup' | 'dual' | 'single'>(() => {
     try {
       const saved = localStorage.getItem('score_match_view_mode_v1');
-      if (saved === 'lineup' || saved === 'single') return saved;
+      if (saved === 'lineup' || saved === 'dual' || saved === 'single') return saved;
     } catch {}
     return 'single';
   });
@@ -5280,7 +5290,7 @@ export default function App() {
       localStorage.setItem('score_match_view_mode_v1', matchLineupView);
     } catch {}
   }, [matchLineupView]);
-  const matchLineupViewRef = useRef<'lineup' | 'single'>(matchLineupView);
+  const matchLineupViewRef = useRef<'lineup' | 'dual' | 'single'>(matchLineupView);
   matchLineupViewRef.current = matchLineupView;
   const [lineupPageIndex, setLineupPageIndex] = useState<number>(0);
   const lineupPageIndexRef = useRef<number>(lineupPageIndex);
@@ -5834,6 +5844,156 @@ export default function App() {
     }
   });
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(false);
+
+  // Favorite Teams, Players, Match Reminders & Highlights Log
+  const [isFavoritesModalOpen, setIsFavoritesModalOpen] = useState(false);
+  const [favoriteTeams, setFavoriteTeams] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('score-favorite-teams-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [favoritePlayers, setFavoritePlayers] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('score-favorite-players-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [remindedMatchIds, setRemindedMatchIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('score-match-reminders-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [highlightsByMatchId, setHighlightsByMatchId] = useState<Record<string, HighlightMomentItem[]>>(() => {
+    try {
+      const raw = localStorage.getItem('score-highlights-log-v1');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const firedReminderKeysRef = useRef<Set<string>>(new Set());
+  const prevMatchLiveStatusMapRef = useRef<Map<string, boolean>>(new Map());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('score-favorite-teams-v1', JSON.stringify(favoriteTeams));
+    } catch {}
+  }, [favoriteTeams]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('score-favorite-players-v1', JSON.stringify(favoritePlayers));
+    } catch {}
+  }, [favoritePlayers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('score-match-reminders-v1', JSON.stringify(remindedMatchIds));
+    } catch {}
+  }, [remindedMatchIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('score-highlights-log-v1', JSON.stringify(highlightsByMatchId));
+    } catch {}
+  }, [highlightsByMatchId]);
+
+  const toggleFavoriteTeam = useCallback((team: string) => {
+    const clean = team.trim();
+    if (!clean) return;
+    setFavoriteTeams((prev) => {
+      const exists = prev.some((t) => t.toLowerCase() === clean.toLowerCase());
+      return exists ? prev.filter((t) => t.toLowerCase() !== clean.toLowerCase()) : [...prev, clean];
+    });
+  }, []);
+
+  const toggleFavoritePlayer = useCallback((player: string) => {
+    const clean = player.trim();
+    if (!clean) return;
+    setFavoritePlayers((prev) => {
+      const exists = prev.some((p) => p.toLowerCase() === clean.toLowerCase());
+      return exists ? prev.filter((p) => p.toLowerCase() !== clean.toLowerCase()) : [...prev, clean];
+    });
+  }, []);
+
+  const toggleMatchReminder = useCallback((matchId: string) => {
+    setRemindedMatchIds((prev) =>
+      prev.includes(matchId) ? prev.filter((id) => id !== matchId) : [...prev, matchId]
+    );
+  }, []);
+
+  // Pre-match (15m) & Live/Toss Transition Reminder Engine for Favorite Teams & Reminded Matches
+  useEffect(() => {
+    const favLower = new Set(favoriteTeams.map((t) => t.trim().toLowerCase()));
+    const remindedSet = new Set(remindedMatchIds);
+
+    const checkRemindersAndLiveTransitions = () => {
+      const now = Date.now();
+      for (const m of matches) {
+        const isWatched =
+          remindedSet.has(m.id) ||
+          Boolean(m.isPinned) ||
+          favLower.has((m.team1 || '').trim().toLowerCase()) ||
+          favLower.has((m.team2 || '').trim().toLowerCase());
+
+        const isUpcNow = Boolean(m.isUpcoming || m.sectionOverride === 'upcoming') && !m.isFinished;
+        const wasUpcBefore = prevMatchLiveStatusMapRef.current.get(m.id);
+        prevMatchLiveStatusMapRef.current.set(m.id, isUpcNow);
+
+        if (!isWatched) continue;
+
+        // 1. Live / Toss started alert when watched upcoming match becomes live
+        if (wasUpcBefore === true && !isUpcNow && !m.isFinished) {
+          const liveKey = `live-${m.id}`;
+          if (!firedReminderKeysRef.current.has(liveKey)) {
+            firedReminderKeysRef.current.add(liveKey);
+            const msgBn = `${m.team1} বনাম ${m.team2} ম্যাচ লাইভ শুরু হয়েছে!`;
+            const msgEn = `${m.team1} vs ${m.team2} is now LIVE!`;
+            toast.success(lang === 'bn' ? `🔴 ${msgBn}` : `🔴 ${msgEn}`);
+            if (soundEffectsEnabled) playMatchChime('four');
+            if (voiceCommentaryEnabled) speakCommentary(lang === 'bn' ? msgBn : msgEn, lang, msgEn, liveKey);
+            if (notificationsEnabled) sendMatchNotification(lang === 'bn' ? 'ম্যাচ লাইভ শুরু!' : 'Match Started!', lang === 'bn' ? msgBn : msgEn);
+          }
+        }
+
+        // 2. 15-minute pre-match reminder
+        const startIso = m.matchStartTimeIso || m.isoStartTime;
+        if (isUpcNow && startIso) {
+          const targetMs = new Date(startIso).getTime();
+          if (Number.isFinite(targetMs)) {
+            const diffMin = (targetMs - now) / 60000;
+            const preKey = `pre15-${m.id}`;
+            if (diffMin > 0 && diffMin <= 15 && !firedReminderKeysRef.current.has(preKey)) {
+              firedReminderKeysRef.current.add(preKey);
+              const mins = Math.max(1, Math.round(diffMin));
+              const msgBn = `রিমাইন্ডার: ${mins} মিনিট পর ${m.team1} বনাম ${m.team2} ম্যাচ শুরু হবে।`;
+              const msgEn = `Reminder: ${m.team1} vs ${m.team2} starts in ${mins} minutes.`;
+              toast.info(lang === 'bn' ? `⏰ ${msgBn}` : `⏰ ${msgEn}`);
+              if (soundEffectsEnabled) playMatchChime('milestone');
+              if (voiceCommentaryEnabled) speakCommentary(lang === 'bn' ? msgBn : msgEn, lang, msgEn, preKey);
+              if (notificationsEnabled) sendMatchNotification(lang === 'bn' ? 'ম্যাচ রিমাইন্ডার' : 'Match Reminder', lang === 'bn' ? msgBn : msgEn);
+            }
+          }
+        }
+      }
+    };
+
+    checkRemindersAndLiveTransitions();
+    const timer = window.setInterval(checkRemindersAndLiveTransitions, 25000);
+    return () => window.clearInterval(timer);
+  }, [matches, favoriteTeams, remindedMatchIds, lang, soundEffectsEnabled, voiceCommentaryEnabled, notificationsEnabled]);
 
   // Admin Defaults Sync from Server (Loads default matches & series, preventing empty screen upon refresh)
   const loadAdminDefaultsFromServer = useCallback(async () => {
@@ -6683,6 +6843,17 @@ export default function App() {
               : `${next.footballScore1 ?? 0} - ${next.footballScore2 ?? 0} • ${next.footballMinute || ''}`);
           if (mappedFbStats && !(isStandbyFallback && !urlChanged)) next.footballStats = mappedFbStats;
           if (live.footballVenue) next.footballVenue = live.footballVenue;
+          const fbDrama = isUpc ? undefined : detectLiveDramaEvent(live.liveDramaEvent, live.statusText);
+          if (fbDrama) {
+            if (fbDrama !== prev.liveDramaEvent || (live.statusText && live.statusText !== prev.liveDramaText)) {
+              next.liveDramaEvent = fbDrama;
+              next.liveDramaEventAt = Date.now();
+              next.liveDramaText = live.statusText || fbDrama;
+            }
+          } else {
+            next.liveDramaEvent = null;
+            next.liveDramaText = undefined;
+          }
           return next;
         });
 
@@ -7138,6 +7309,20 @@ export default function App() {
           if (cleanEv && cleanEv !== '[object Object]') {
             next.liveBallEvent = cleanEv;
           }
+        }
+        const crkDrama = isUpcNow
+          ? undefined
+          : (live.liveDramaEvent || detectLiveDramaEvent(live.liveBallEvent, live.statusText));
+        if (crkDrama) {
+          const nextDramaTxt = live.liveDramaText || live.liveBallEvent || live.statusText || crkDrama;
+          if (crkDrama !== prev.liveDramaEvent || nextDramaTxt !== prev.liveDramaText) {
+            next.liveDramaEvent = crkDrama;
+            next.liveDramaEventAt = Date.now();
+            next.liveDramaText = nextDramaTxt;
+          }
+        } else {
+          next.liveDramaEvent = null;
+          next.liveDramaText = undefined;
         }
 
         // Sanitize incoming live.recentBalls array
@@ -9213,6 +9398,71 @@ export default function App() {
       if (displayConfigs.showAnimations) {
         triggerCelebration(detected);
       }
+
+      // Record key moments into Instant Highlights & Moments Log
+      if (
+        detected.type === 'four' ||
+        detected.type === 'six' ||
+        detected.type === 'wicket' ||
+        detected.type === 'hat_trick' ||
+        detected.type === 'five_wickets' ||
+        detected.type === 'milestone_runs' ||
+        detected.type === 'goal' ||
+        detected.type === 'red_card'
+      ) {
+        const bpoNow = match.format === '100' ? 5 : 6;
+        const overOrMin =
+          match.sport === 'football'
+            ? String(match.footballMinute || 'LIVE')
+            : `${Math.floor((match.balls || 0) / bpoNow)}.${(match.balls || 0) % bpoNow} Ov`;
+        const momentKind: HighlightMomentItem['kind'] =
+          detected.type === 'milestone_runs'
+            ? ((detected.milestoneRuns || 50) >= 100 ? 'century' : 'fifty')
+            : detected.type;
+        const momentId = detected.eventKey || `${momentKind}-${match.id}-${match.score}-${match.wickets}-${match.balls}`;
+        const momentTitle =
+          momentKind === 'hat_trick'
+            ? (lang === 'bn' ? `হ্যাটট্রিক! ${detected.bowlerName || ''}`.trim() : `Hat-trick! ${detected.bowlerName || ''}`.trim())
+            : momentKind === 'century'
+              ? (lang === 'bn' ? `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 100} রান!` : `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 100}!`)
+              : momentKind === 'fifty'
+                ? (lang === 'bn' ? `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 50} রান!` : `${detected.playerName || detected.teamName || ''} ${detected.milestoneRuns || 50}!`)
+                : momentKind === 'five_wickets'
+                  ? (lang === 'bn' ? `৫ উইকেট! ${detected.bowlerName || detected.teamName || ''}` : `5 Wickets! ${detected.bowlerName || detected.teamName || ''}`)
+                  : momentKind === 'wicket'
+                    ? (lang === 'bn' ? `উইকেট (${detected.wicketType || 'আউট'})` : `Wicket (${detected.wicketType || 'Out'})`)
+                    : momentKind === 'six'
+                      ? (lang === 'bn' ? 'ছক্কা (+৬ রান)' : 'Maximum Six (+6)')
+                      : momentKind === 'four'
+                        ? (lang === 'bn' ? 'চার (+৪ রান)' : 'Boundary Four (+4)')
+                        : momentKind === 'goal'
+                          ? (lang === 'bn' ? `গোল! ${detected.playerName || detected.teamName || ''}` : `Goal! ${detected.playerName || detected.teamName || ''}`)
+                          : (lang === 'bn' ? `লাল কার্ড · ${detected.playerName || detected.teamName || ''}` : `Red Card · ${detected.playerName || detected.teamName || ''}`);
+
+        setHighlightsByMatchId((prevMap) => {
+          const existingList = prevMap[match.id] || [];
+          if (existingList.some((it) => it.id === momentId)) return prevMap;
+          const nextItem: HighlightMomentItem = {
+            id: momentId,
+            matchId: match.id,
+            kind: momentKind,
+            overOrMinute: overOrMin,
+            title: momentTitle,
+            subtitle: detected.subLabel || detected.teamName || '',
+            scoreSnapshot:
+              detected.totalScore ||
+              (match.sport === 'football'
+                ? `${match.footballScore1 ?? 0}-${match.footballScore2 ?? 0}`
+                : `${match.score}/${match.wickets}`),
+            timestamp: Date.now()
+          };
+          return {
+            ...prevMap,
+            [match.id]: [nextItem, ...existingList].slice(0, 80)
+          };
+        });
+      }
+
       const nowAlertMs = Date.now();
       const isMajorMilestone =
         detected.type === 'hat_trick' ||
@@ -9237,6 +9487,120 @@ export default function App() {
       }
     }
   }, [match, displayConfigs.showAnimations, lang, triggerCelebration, dismissCelebration, soundEffectsEnabled, voiceCommentaryEnabled, notificationsEnabled]);
+
+  const prevDramaMatchIdRef = useRef<string | null>(null);
+  const lastDramaAlertSigRef = useRef<string>('');
+
+  useEffect(() => {
+    const resolvedDrama =
+      match.liveDramaEvent ||
+      detectLiveDramaEvent(match.liveBallEvent, match.liveStatusText);
+
+    const buildDramaSig = (kind: string | undefined) => {
+      if (!kind) return '';
+      const token =
+        match.liveDramaEventAt ||
+        match.liveDramaText ||
+        match.liveBallEvent ||
+        match.liveStatusText ||
+        '';
+      return `${match.id}:${kind}:${token}`;
+    };
+
+    if (prevDramaMatchIdRef.current !== match.id) {
+      prevDramaMatchIdRef.current = match.id;
+      lastDramaAlertSigRef.current = buildDramaSig(resolvedDrama);
+      return;
+    }
+
+    if (!resolvedDrama) {
+      return;
+    }
+
+    const sig = buildDramaSig(resolvedDrama);
+    if (!sig || lastDramaAlertSigRef.current === sig) {
+      return;
+    }
+    lastDramaAlertSigRef.current = sig;
+
+    const scoreSummary =
+      match.sport === 'football'
+        ? `${match.footballScore1 ?? 0}-${match.footballScore2 ?? 0}`
+        : `${match.score}/${match.wickets}`;
+
+    announceDramaEvent({
+      kind: resolvedDrama,
+      team: match.battingTeam || match.team1 || '',
+      detail: match.liveDramaText || match.liveStatusText || '',
+      scoreSummary,
+      lang,
+      voiceEnabled: voiceCommentaryEnabled,
+      soundEnabled: soundEffectsEnabled,
+      notificationsEnabled,
+      eventKey: sig,
+    });
+
+    if (resolvedDrama === 'review') {
+      toast.info(lang === 'bn' ? '🔍 আম্পায়ার রিভিউ! থার্ড আম্পায়ার যাচাই চলছে' : '🔍 Umpire Review underway!');
+    } else if (resolvedDrama === 'catch_drop') {
+      toast.warning(lang === 'bn' ? '🧤 ক্যাচ ড্রপ! বড় সুযোগ হাতছাড়া!' : '🧤 Catch dropped! Crucial chance missed!');
+    } else if (resolvedDrama === 'appeal') {
+      toast.info(lang === 'bn' ? '🗣️ জোরালো আপিল! আউটের আবেদন!' : '🗣️ Loud appeal! Howzat!');
+    }
+
+    const bpoNow = match.format === '100' ? 5 : 6;
+    const overOrMin =
+      match.sport === 'football'
+        ? String(match.footballMinute || 'LIVE')
+        : `${Math.floor((match.balls || 0) / bpoNow)}.${(match.balls || 0) % bpoNow} Ov`;
+    const momentTitle =
+      resolvedDrama === 'review'
+        ? (lang === 'bn' ? 'আম্পায়ার রিভিউ / DRS' : 'Umpire Review / DRS')
+        : resolvedDrama === 'catch_drop'
+          ? (lang === 'bn' ? 'ক্যাচ ড্রপ!' : 'Catch Dropped!')
+          : (lang === 'bn' ? 'জোরালো আপিল!' : 'Loud Appeal!');
+    const momentId = `drama-${sig}`;
+
+    setHighlightsByMatchId((prevMap) => {
+      const existingList = prevMap[match.id] || [];
+      if (existingList.some((it) => it.id === momentId)) return prevMap;
+      const nextItem: HighlightMomentItem = {
+        id: momentId,
+        matchId: match.id,
+        kind: resolvedDrama,
+        overOrMinute: overOrMin,
+        title: momentTitle,
+        subtitle: match.liveDramaText || match.battingTeam || match.team1 || '',
+        scoreSnapshot: scoreSummary,
+        timestamp: Date.now(),
+      };
+      return {
+        ...prevMap,
+        [match.id]: [nextItem, ...existingList].slice(0, 80),
+      };
+    });
+  }, [
+    match.id,
+    match.sport,
+    match.liveDramaEvent,
+    match.liveDramaEventAt,
+    match.liveDramaText,
+    match.liveBallEvent,
+    match.liveStatusText,
+    match.battingTeam,
+    match.team1,
+    match.score,
+    match.wickets,
+    match.balls,
+    match.format,
+    match.footballScore1,
+    match.footballScore2,
+    match.footballMinute,
+    lang,
+    voiceCommentaryEnabled,
+    soundEffectsEnabled,
+    notificationsEnabled,
+  ]);
 
   const [isEditingScore, setIsEditingScore] = useState(false);
   const [isEditingWickets, setIsEditingWickets] = useState(false);
@@ -11118,7 +11482,7 @@ export default function App() {
         });
         badges.push(lang === 'bn' ? '⚡ ম্যাচের স্কোর ও তথ্য আপডেট করা হয়েছে' : '⚡ Match updated');
       } else if (act.type === 'switch_view_or_match') {
-        if (args.viewMode === 'lineup' || args.viewMode === 'single') {
+        if (args.viewMode === 'lineup' || args.viewMode === 'dual' || args.viewMode === 'single') {
           setMatchLineupView(args.viewMode);
         }
         if (args.mainTab === 'scorer' || args.mainTab === 'betslip' || args.mainTab === 'runrate') {
@@ -12829,20 +13193,59 @@ export default function App() {
             </button>
 
             {hasLiveMatch && (
-              <button
-                type="button"
-                onClick={() => setMatchLineupView(prev => prev === 'lineup' ? 'single' : 'lineup')}
-                className={cn(
-                  "px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer",
-                  matchLineupView === 'lineup'
-                    ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/40"
-                    : "bg-slate-800/80 text-slate-300 border-slate-700/70"
-                )}
-              >
-                <Layers size={11} />
-                <span>{matchLineupView === 'lineup' ? (lang === 'bn' ? 'সারিবদ্ধ ৩টি ম্যাচ' : '3 Matches') : (lang === 'bn' ? 'একক ম্যাচ' : 'Single')}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMatchLineupView(prev => prev === 'single' ? 'dual' : prev === 'dual' ? 'lineup' : 'single')}
+                  className={cn(
+                    "px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer",
+                    matchLineupView !== 'single'
+                      ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/40"
+                      : "bg-slate-800/80 text-slate-300 border-slate-700/70"
+                  )}
+                  title={lang === 'bn' ? 'একক / ডুয়াল (২টি) / ৩ ম্যাচ ভিউ পরিবর্তন' : 'Switch Single / Dual / 3-Match View'}
+                >
+                  {matchLineupView === 'dual' ? <Columns2 size={11} /> : <Layers size={11} />}
+                  <span>
+                    {matchLineupView === 'lineup'
+                      ? (lang === 'bn' ? 'সারিবদ্ধ ৩টি ম্যাচ' : '3 Matches')
+                      : matchLineupView === 'dual'
+                        ? (lang === 'bn' ? 'ডুয়াল (২টি ম্যাচ)' : 'Dual 2-Split')
+                        : (lang === 'bn' ? 'একক ম্যাচ' : 'Single')}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMatchLineupView(prev => prev === 'dual' ? 'single' : 'dual')}
+                  className={cn(
+                    "px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer",
+                    matchLineupView === 'dual'
+                      ? "bg-cyan-600 text-white border-cyan-400"
+                      : "bg-slate-800/80 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/15"
+                  )}
+                  title={lang === 'bn' ? '২টি ম্যাচ পাশাপাশি স্প্লিট-স্ক্রিনে দেখুন' : 'Watch 2 Live Matches Side-by-Side'}
+                >
+                  <Columns2 size={11} />
+                  <span>{lang === 'bn' ? 'ডুয়াল ভিউ' : 'Dual View'}</span>
+                </button>
+              </>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsFavoritesModalOpen(true)}
+              className={cn(
+                "px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer",
+                favoriteTeams.length > 0 || remindedMatchIds.length > 0
+                  ? "bg-amber-500/20 text-amber-300 border-amber-400/50"
+                  : "bg-slate-800/80 text-slate-300 border-slate-700/70 hover:text-amber-200"
+              )}
+              title={lang === 'bn' ? 'প্রিয় দল, খেলোয়াড় ও ম্যাচ রিমাইন্ডার' : 'Favorite Teams & Match Reminders'}
+            >
+              <Star size={11} className={favoriteTeams.length > 0 ? "fill-amber-400 text-amber-400" : ""} />
+              <span>{lang === 'bn' ? 'ফেভারিট' : 'Favorites'}</span>
+            </button>
 
             <button
               type="button"
@@ -15254,6 +15657,26 @@ export default function App() {
                       </motion.div>
                     </AnimatePresence>
                   </div>
+                ) : matchLineupView === 'dual' ? (
+                  <DualLiveMatchView
+                    matches={displayableMatches.length > 0 ? displayableMatches : matches}
+                    primaryMatchId={match.id}
+                    lang={lang}
+                    favoriteTeams={favoriteTeams}
+                    onSelectPrimaryMatch={(id) => {
+                      currentMatchIdRef.current = id;
+                      setCurrentMatchId(id);
+                    }}
+                    onOpenSingleView={(id) => {
+                      currentMatchIdRef.current = id;
+                      setCurrentMatchId(id);
+                      setMatchLineupView('single');
+                    }}
+                    onUpdateMatchById={(id, updater) => {
+                      setMatches((prev) => prev.map((m) => (m.id === id ? updater(m) : m)));
+                    }}
+                    onFetchLiveMatch={fetchLiveMatchData}
+                  />
                 ) : (
                   /* ========================================================
                      SINGLE EXPANDED MATCH VIEW (সিঙ্গেল ম্যাচের ক্ষেত্রে প্রতি ১০ সেকেন্ড পর একটির পর একটি ম্যাচ আসবে)
@@ -15475,6 +15898,7 @@ export default function App() {
                               onMoveToSection={(section) => moveMatchBetweenSections(match.id, section)}
                               onDeleteMatch={!linkedMatchIdsSet.has(match.id) && !match.isDefaultMatch && !match.isSystemLocked ? () => deleteMatch(match.id) : undefined}
                               lang={lang}
+                              highlightMoments={highlightsByMatchId[match.id] || []}
                             />
                           </div>
                         </div>
@@ -15556,6 +15980,7 @@ export default function App() {
                               onMoveToSection={(section) => moveMatchBetweenSections(match.id, section)}
                               onDeleteMatch={() => deleteMatch(match.id)}
                               onOpenPlayerProfile={(name, team) => setPlayerProfileTarget({ name, team })}
+                              highlightMoments={highlightsByMatchId[match.id] || []}
                               resolvedBattingInfo={resolveCricketMatchTeamsAndScores(match, isUpcomingMatch)}
                             />
                           </div>
@@ -16938,7 +17363,7 @@ export default function App() {
         )}
 
         {/* Milestones Sections — Only displayed for the specific match that has milestones (or when adding one) */}
-        {activeSubPage === 'scorer' && matchLineupView !== 'lineup' && match.sport !== 'football' && displayConfigs.showMilestones && !isFocusMode && ((match.targetMilestones || []).length > 0 || isAddingMilestone) && (
+        {activeSubPage === 'scorer' && matchLineupView === 'single' && match.sport !== 'football' && displayConfigs.showMilestones && !isFocusMode && ((match.targetMilestones || []).length > 0 || isAddingMilestone) && (
           <div className={cn(
             "transition-all duration-300 flex flex-col gap-0",
             lockedSections.milestones && "sticky top-[60px] md:top-[80px] z-30 shadow-xl"
@@ -18499,7 +18924,7 @@ export default function App() {
         </AnimatePresence>
 
         {/* Dashboard Sections Wrapper - ONLY visible when on main 'scorer' screen */}
-        {activeSubPage === 'scorer' && matchLineupView !== 'lineup' && match.sport !== 'football' && (
+        {activeSubPage === 'scorer' && matchLineupView === 'single' && match.sport !== 'football' && (
         <>
         {/* Scoreboard Banner Section */}
         {displayConfigs.showLiveStatus && !isFocusMode && hasLiveMatch && (
@@ -20291,9 +20716,62 @@ export default function App() {
                          </Button>
 
                          {/* Ball status */}
-                         <Button variant="outline" className="h-[56px] md:h-[66px] rounded-2xl border-2 border-cyan-300 dark:border-cyan-800/40 flex flex-col gap-0.5" onClick={() => { setMatch(prev => ({ ...prev, liveBallEvent: 'Ball' })); setControllerView('main'); }}>
+                         <Button variant="outline" className="h-[56px] md:h-[66px] rounded-2xl border-2 border-cyan-300 dark:border-cyan-800/40 flex flex-col gap-0.5" onClick={() => { setMatch(prev => ({ ...prev, liveBallEvent: 'Ball', liveDramaEvent: null })); setControllerView('main'); }}>
                            <span className="text-xs font-black text-cyan-600 dark:text-cyan-400">Ball</span>
                            <span className="text-[8px] opacity-60">BOWLING</span>
+                         </Button>
+
+                         {/* Review / Catch Drop / Appeal quick sound & voice alerts */}
+                         <Button
+                           variant="outline"
+                           className="h-[56px] md:h-[66px] rounded-2xl border-2 border-sky-400/60 bg-sky-950/30 text-sky-300 hover:bg-sky-900/40 flex flex-col gap-0.5"
+                           onClick={() => {
+                             setMatch(prev => ({
+                               ...prev,
+                               liveDramaEvent: 'review',
+                               liveDramaEventAt: Date.now(),
+                               liveDramaText: 'Review 🔍',
+                               liveBallEvent: 'Review 🔍',
+                             }));
+                             setControllerView('main');
+                           }}
+                         >
+                           <span className="text-xs font-black">🔍 Review</span>
+                           <span className="text-[8px] opacity-80">{lang === 'bn' ? 'রিভিউ' : 'DRS / 3RD'}</span>
+                         </Button>
+                         <Button
+                           variant="outline"
+                           className="h-[56px] md:h-[66px] rounded-2xl border-2 border-orange-400/60 bg-orange-950/30 text-orange-300 hover:bg-orange-900/40 flex flex-col gap-0.5"
+                           onClick={() => {
+                             setMatch(prev => ({
+                               ...prev,
+                               liveDramaEvent: 'catch_drop',
+                               liveDramaEventAt: Date.now(),
+                               liveDramaText: 'Catch Drop 🧤',
+                               liveBallEvent: 'Catch Drop 🧤',
+                             }));
+                             setControllerView('main');
+                           }}
+                         >
+                           <span className="text-xs font-black">🧤 Drop</span>
+                           <span className="text-[8px] opacity-80">{lang === 'bn' ? 'ক্যাচ ড্রপ' : 'CATCH DROP'}</span>
+                         </Button>
+                         <Button
+                           variant="outline"
+                           className="h-[56px] md:h-[66px] rounded-2xl border-2 border-violet-400/60 bg-violet-950/30 text-violet-300 hover:bg-violet-900/40 flex flex-col gap-0.5"
+                           onClick={() => {
+                             setMatch(prev => ({
+                               ...prev,
+                               liveDramaEvent: 'appeal',
+                               liveDramaEventAt: Date.now(),
+                               liveDramaText: 'Appeal 🗣️',
+                               liveBallEvent: 'Appeal 🗣️',
+                             }));
+                             setControllerView('main');
+                           }}
+                         >
+                           <span className="text-xs font-black">🗣️ Appeal</span>
+                           <span className="text-[8px] opacity-80">{lang === 'bn' ? 'আপিল' : 'HOWZAT'}</span>
                          </Button>
 
                          {/* No Ball = NB, NB+1, NB+2, NB+3, NB+4, NB+6 (Fire) */}
@@ -24303,6 +24781,25 @@ export default function App() {
         onSelectPlayer={(name, team) => {
           setIsTournamentPointsOpen(false);
           setPlayerProfileTarget({ name, team });
+        }}
+      />
+
+      {/* Favorite Teams, Players & Match Reminders Modal */}
+      <FavoriteTeamsReminderModal
+        isOpen={isFavoritesModalOpen}
+        onClose={() => setIsFavoritesModalOpen(false)}
+        lang={lang}
+        matches={matches}
+        favoriteTeams={favoriteTeams}
+        favoritePlayers={favoritePlayers}
+        remindedMatchIds={remindedMatchIds}
+        onToggleFavoriteTeam={toggleFavoriteTeam}
+        onToggleFavoritePlayer={toggleFavoritePlayer}
+        onToggleMatchReminder={toggleMatchReminder}
+        onSelectMatch={(matchId) => {
+          currentMatchIdRef.current = matchId;
+          setCurrentMatchId(matchId);
+          setMatchLineupView('single');
         }}
       />
     </div>

@@ -9,6 +9,7 @@ import { LiveMatchVideoAnimation } from './LiveMatchVideoAnimation';
 import { CricfyTvLivePlayer } from './CricfyTvLivePlayer';
 import { MatchCommentaryAndH2H } from './MatchCommentaryAndH2H';
 import { MatchQuickActionMenu } from './MatchQuickActionMenu';
+import { MatchHighlightsLog, HighlightMomentItem } from './MatchHighlightsLog';
 import { exportMatchScorecardPng } from '../utils/scorecardPngExport';
 import { toast } from 'sonner';
 
@@ -22,6 +23,7 @@ interface FootballMatchArenaProps {
   onMoveToSection?: (section: 'live' | 'upcoming' | 'finished') => void;
   onDeleteMatch?: () => void;
   lang: 'en' | 'bn';
+  highlightMoments?: HighlightMomentItem[];
 }
 
 export const getFootballSourceHref = (m: MatchState): string => {
@@ -42,7 +44,8 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   onFetchLive,
   onMoveToSection,
   onDeleteMatch,
-  lang
+  lang,
+  highlightMoments = []
 }) => {
   const [showCricfyTv, setShowCricfyTv] = useState<boolean>(() => {
     try {
@@ -77,6 +80,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   const [isEditingVenue, setIsEditingVenue] = useState(false);
   const [venueInput, setVenueInput] = useState(match.footballVenue || '');
   const [showInsights, setShowInsights] = useState(false);
+  const [showHighlightsLog, setShowHighlightsLog] = useState(false);
 
   const score1 = match.footballScore1 ?? 0;
   const score2 = match.footballScore2 ?? 0;
@@ -631,6 +635,14 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShowHighlightsLog((prev) => !prev)}
+              className="px-2.5 py-1 rounded-full bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 font-bold flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <span>✨</span>
+              <span>{lang === 'bn' ? 'হাইলাইটস' : 'Highlights'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => exportMatchScorecardPng(match, lang)}
               className="px-2.5 py-1 rounded-full bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-300 font-bold flex items-center gap-1 transition-all cursor-pointer"
               title={lang === 'bn' ? 'স্কোরকার্ড PNG ইমেজ ডাউনলোড করুন' : 'Download Scorecard PNG'}
@@ -649,6 +661,15 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
           </div>
         </div>
       </div>
+
+      {showHighlightsLog && (
+        <MatchHighlightsLog
+          match={match}
+          moments={highlightMoments}
+          lang={lang}
+          onClose={() => setShowHighlightsLog(false)}
+        />
+      )}
 
       {showInsights && (
         <MatchCommentaryAndH2H

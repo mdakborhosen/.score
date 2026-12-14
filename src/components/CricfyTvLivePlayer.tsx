@@ -1363,11 +1363,48 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   };
 
   const activeBatters = useMemo(() => {
-    const list = match.battingStats || [];
-    const b1 = match.activeBatsman1Idx != null ? list[match.activeBatsman1Idx] : list.find((p) => !p.isOut);
-    const b2 = match.activeBatsman2Idx != null ? list[match.activeBatsman2Idx] : list.find((p, i) => !p.isOut && p !== b1);
-    return { b1, b2 };
-  }, [match.battingStats, match.activeBatsman1Idx, match.activeBatsman2Idx]);
+    const isT2Bat =
+      Boolean(match.battingTeam) &&
+      Boolean(match.team2) &&
+      match.battingTeam.toLowerCase() === match.team2.toLowerCase();
+    const list =
+      (match.battingStats && match.battingStats.length > 0
+        ? match.battingStats
+        : isT2Bat
+          ? match.team2BattingStats
+          : match.team1BattingStats) || [];
+    const b1 =
+      match.activeBatsman1Idx != null &&
+      list[match.activeBatsman1Idx] &&
+      !list[match.activeBatsman1Idx].isOut
+        ? list[match.activeBatsman1Idx]
+        : list.find((p) => !p.isOut && !p.yetToBat) || list.find((p) => !p.isOut);
+    const b2 =
+      match.activeBatsman2Idx != null &&
+      list[match.activeBatsman2Idx] &&
+      !list[match.activeBatsman2Idx].isOut &&
+      list[match.activeBatsman2Idx] !== b1
+        ? list[match.activeBatsman2Idx]
+        : list.find((p) => !p.isOut && !p.yetToBat && p !== b1) ||
+          list.find((p) => !p.isOut && p !== b1);
+
+    const onStrikeSlot = match.onStrikeIdx;
+    let striker = onStrikeSlot === 1 ? (b2 || b1) : (b1 || b2);
+    if (onStrikeSlot == null && b2?.name?.includes('*') && !b1?.name?.includes('*')) {
+      striker = b2;
+    }
+    const nonStriker = striker === b1 ? b2 : b1;
+    return { b1, b2, striker, nonStriker };
+  }, [
+    match.battingStats,
+    match.team1BattingStats,
+    match.team2BattingStats,
+    match.battingTeam,
+    match.team2,
+    match.activeBatsman1Idx,
+    match.activeBatsman2Idx,
+    match.onStrikeIdx,
+  ]);
 
   return (
     <div className="w-full rounded-2xl bg-slate-950 border border-cyan-500/35 shadow-[0_14px_40px_rgba(0,0,0,0.6)] overflow-hidden text-white">
@@ -1953,14 +1990,14 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3 text-[10px] sm:text-xs font-mono">
-                    {activeBatters.b1 && (
+                    {activeBatters.striker && (
                       <span className="text-emerald-300 font-bold">
-                        {activeBatters.b1.name}* {activeBatters.b1.runs}({activeBatters.b1.balls})
+                        {String(activeBatters.striker.name || '').replace(/\*+$/, '').trim()}* {activeBatters.striker.runs}({activeBatters.striker.balls})
                       </span>
                     )}
-                    {activeBatters.b2 && (
+                    {activeBatters.nonStriker && (
                       <span className="text-slate-300 hidden sm:inline">
-                        {activeBatters.b2.name} {activeBatters.b2.runs}({activeBatters.b2.balls})
+                        {String(activeBatters.nonStriker.name || '').replace(/\*+$/, '').trim()} {activeBatters.nonStriker.runs}({activeBatters.nonStriker.balls})
                       </span>
                     )}
                     {match.liveBowler && (
@@ -2018,24 +2055,37 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-1 overflow-hidden">
-                  {(match.liveRecentBalls || []).slice(-6).map((b, i) => (
-                    <span
-                      key={`fs-tk-b-${i}`}
-                      className={cn(
-                        'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black',
-                        String(b).toUpperCase() === 'W'
-                          ? 'bg-rose-600 text-white'
-                          : String(b) === '6'
-                            ? 'bg-amber-500 text-slate-950'
-                            : String(b) === '4'
-                              ? 'bg-emerald-500 text-slate-950'
-                              : 'bg-slate-800 text-slate-200'
-                      )}
-                    >
-                      {b}
+                <div className="flex items-center gap-2 overflow-hidden">
+                  {activeBatters.striker && (
+                    <span className="text-emerald-200 font-sans font-semibold whitespace-nowrap hidden sm:inline">
+                      {String(activeBatters.striker.name || '').replace(/\*+$/, '').trim()}* {activeBatters.striker.runs}({activeBatters.striker.balls})
                     </span>
-                  ))}
+                  )}
+                  <div className="flex items-center gap-1 overflow-hidden">
+                    {(match.liveRecentBalls || []).slice(-6).map((b, i) => {
+                      const str = String(b || '').trim();
+                      const up = str.toUpperCase();
+                      const isShort = str.length <= 2;
+                      return (
+                        <span
+                          key={`fs-tk-b-${i}`}
+                          className={cn(
+                            'h-5 rounded-full flex items-center justify-center text-[10px] font-black whitespace-nowrap shrink-0',
+                            isShort ? 'w-5' : 'px-1.5',
+                            up === 'W' || up.includes('OUT')
+                              ? 'bg-rose-600 text-white'
+                              : up === '6'
+                                ? 'bg-amber-500 text-slate-950'
+                                : up === '4'
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'bg-slate-800 text-slate-200'
+                          )}
+                        >
+                          {str}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             )}
@@ -2094,26 +2144,40 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       })()}
                     </div>
 
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-                      {activeBatters.b1 && (
-                        <span className="text-emerald-200 font-sans font-semibold whitespace-nowrap">
-                          {activeBatters.b1.name}* {activeBatters.b1.runs}({activeBatters.b1.balls})
-                        </span>
-                      )}
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full">
+                      {activeBatters.striker && (() => {
+                        const st = activeBatters.striker;
+                        const cleanName = String(st.name || '').replace(/\*+$/, '').trim();
+                        const sr = st.balls > 0 ? ((st.runs / st.balls) * 100).toFixed(0) : '0';
+                        return (
+                          <span className="inline-flex items-center gap-1.5 text-emerald-200 font-sans font-semibold whitespace-nowrap shrink-0">
+                            <span className="text-emerald-300 font-bold">{cleanName}*</span>
+                            <span className="font-mono text-white font-black tabular-nums">
+                              {st.runs}({st.balls})
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-300 tabular-nums">
+                              4s:{st.fours ?? 0} 6s:{st.sixes ?? 0} SR:{sr}
+                            </span>
+                          </span>
+                        );
+                      })()}
                       {match.liveBowler && (
-                        <span className="text-cyan-200 font-sans whitespace-nowrap hidden sm:inline">
+                        <span className="text-cyan-200 font-sans whitespace-nowrap hidden sm:inline shrink-0">
                           · {match.liveBowler}
                         </span>
                       )}
                       {(match.liveRecentBalls || []).length > 0 && (
-                        <div className="flex items-center gap-1 border-l border-white/15 pl-2">
+                        <div className="flex items-center gap-1 border-l border-white/15 pl-2 shrink-0">
                           {(match.liveRecentBalls || []).slice(-6).map((b, i) => {
-                            const up = String(b || '').toUpperCase().trim();
+                            const str = String(b || '').trim();
+                            const up = str.toUpperCase();
+                            const isShort = str.length <= 2;
                             return (
                               <span
                                 key={`tk-b-${i}`}
                                 className={cn(
-                                  'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0',
+                                  'h-5 rounded-full flex items-center justify-center text-[10px] font-black whitespace-nowrap shrink-0',
+                                  isShort ? 'w-5' : 'px-1.5',
                                   up === 'W' || up.includes('OUT')
                                     ? 'bg-rose-600 text-white'
                                     : up === '6'
@@ -2123,7 +2187,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                                         : 'bg-slate-800 text-slate-200'
                                 )}
                               >
-                                {b}
+                                {str}
                               </span>
                             );
                           })}

@@ -1406,6 +1406,137 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     match.onStrikeIdx,
   ]);
 
+  const tickerMilestones = useMemo(() => {
+    if (isFootball) return [];
+    const raw = (match.targetMilestones || []).filter(
+      (m) => Number(m.runs) > 0 || (m.entries || []).some((e) => Number(e.stake || 0) > 0)
+    );
+    if (raw.length === 0) return [];
+
+    const hasSecondInn = Boolean(
+      (match.target && match.target > 0) ||
+      (match.firstInningsScore && String(match.firstInningsScore).trim() !== '') ||
+      (match.firstInningsTotalScore !== undefined && String(match.firstInningsTotalScore).trim() !== '')
+    );
+    const curInn: 1 | 2 = hasSecondInn ? 2 : 1;
+    const forInn = raw.filter((m) => !m.innings || m.innings === curInn);
+    const pool = (forInn.length > 0 ? forInn : raw).slice().sort(
+      (a, b) => Number(a.over) - Number(b.over) || Number(a.runs) - Number(b.runs)
+    );
+
+    const curScore = match.score || 0;
+    const curBalls = match.balls || 0;
+    const curWickets = match.wickets || 0;
+    const maxWkts = match.maxWickets || 10;
+    const rateMul = match.format === '100' ? 1 : bpo;
+
+    const getScoreAt = (targetBall: number) => {
+      if (targetBall >= curBalls) return curScore;
+      const hist = match.history || [];
+      for (let i = 0; i < hist.length; i++) {
+        if (hist[i].balls <= targetBall) return hist[i].score;
+      }
+      return curScore;
+    };
+
+    const computed = pool.map((m) => {
+      const limitBall = Math.round(Number(m.over || 0) * bpo);
+      const isOverReached = curBalls >= limitBall;
+      const isAllOut = curWickets >= maxWkts;
+      let status: 'pending' | 'win' | 'loss' = 'pending';
+
+      if (m.condition === 'more') {
+        const eff = Number(m.runs) + 1;
+        if (curScore >= eff && curBalls <= limitBall) {
+          status = 'win';
+        } else {
+          const hist = match.history || [];
+          for (let i = hist.length - 1; i >= 0; i--) {
+            if (hist[i].score >= eff && hist[i].balls <= limitBall) {
+              status = 'win';
+              break;
+            }
+          }
+        }
+        if (status === 'pending' && (isAllOut || isOverReached)) {
+          status = getScoreAt(limitBall) >= eff ? 'win' : 'loss';
+        }
+      } else {
+        if (curScore > Number(m.runs) && curBalls <= limitBall) {
+          status = 'loss';
+        } else {
+          const hist = match.history || [];
+          for (let i = hist.length - 1; i >= 0; i--) {
+            if (hist[i].score > Number(m.runs) && hist[i].balls <= limitBall) {
+              status = 'loss';
+              break;
+            }
+          }
+        }
+        if (status === 'pending' && (isAllOut || isOverReached)) {
+          status = getScoreAt(limitBall) <= Number(m.runs) ? 'win' : 'loss';
+        }
+      }
+
+      const effectiveTargetRuns = m.condition === 'more' ? Number(m.runs) + 1 : Number(m.runs);
+      const remaining = effectiveTargetRuns - curScore;
+      const ballsLeft = Math.max(0, limitBall - curBalls);
+      const rrr = ballsLeft > 0 ? ((Math.max(0, remaining) / ballsLeft) * rateMul).toFixed(2) : '0.00';
+      const diff = remaining - ballsLeft;
+      const diffStr = diff > 0 ? `+${diff}` : `${diff}`;
+
+      return {
+        milestone: m,
+        status,
+        remaining,
+        ballsLeft,
+        rrr,
+        diff,
+        diffStr,
+      };
+    });
+
+    const pending = computed.filter((c) => c.status === 'pending');
+    const settled = computed.filter((c) => c.status !== 'pending');
+    return [...pending, ...settled];
+  }, [
+    isFootball,
+    match.targetMilestones,
+    match.target,
+    match.firstInningsScore,
+    match.firstInningsTotalScore,
+    match.score,
+    match.balls,
+    match.wickets,
+    match.maxWickets,
+    match.format,
+    match.history,
+    bpo,
+  ]);
+
+  const [tickerMilestoneIdx, setTickerMilestoneIdx] = useState(0);
+
+  useEffect(() => {
+    setTickerMilestoneIdx(0);
+  }, [match.id]);
+
+  useEffect(() => {
+    if (tickerMilestones.length <= 1) {
+      setTickerMilestoneIdx(0);
+      return;
+    }
+    setTickerMilestoneIdx((prev) => prev % tickerMilestones.length);
+    const timer = window.setInterval(() => {
+      setTickerMilestoneIdx((prev) => (prev + 1) % tickerMilestones.length);
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [tickerMilestones.length]);
+
+  const activeTickerMilestone =
+    tickerMilestones.length > 0
+      ? tickerMilestones[tickerMilestoneIdx % tickerMilestones.length]
+      : null;
+
   return (
     <div className="w-full rounded-2xl bg-slate-950 border border-cyan-500/35 shadow-[0_14px_40px_rgba(0,0,0,0.6)] overflow-hidden text-white">
       {/* Top Broadcast Studio Bar */}
@@ -2054,6 +2185,29 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       Need {Math.max(0, match.target - (match.score || 0))} off {Math.max(0, (match.maxOvers || 20) * bpo - (match.balls || 0))}
                     </span>
                   )}
+                  {activeTickerMilestone && (
+                    <span
+                      className={cn(
+                        'px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap',
+                        activeTickerMilestone.status === 'win'
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                          : activeTickerMilestone.status === 'loss'
+                            ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                            : 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200'
+                      )}
+                    >
+                      🎯 {activeTickerMilestone.milestone.over}Ov:{activeTickerMilestone.milestone.runs}
+                      {activeTickerMilestone.milestone.condition === 'more' ? '+' : '≤'}
+                      {activeTickerMilestone.status === 'pending'
+                        ? activeTickerMilestone.milestone.condition === 'more'
+                          ? ` · Need ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft}b)`
+                          : ` · Left ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft}b)`
+                        : activeTickerMilestone.status === 'win'
+                          ? ' ✅'
+                          : ' ❌'}
+                      {tickerMilestones.length > 1 ? ` [${(tickerMilestoneIdx % tickerMilestones.length) + 1}/${tickerMilestones.length}]` : ''}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 overflow-hidden">
                   {activeBatters.striker && (
@@ -2194,6 +2348,81 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {activeTickerMilestone && (
+                      <div
+                        onClick={() => {
+                          if (tickerMilestones.length > 1) {
+                            setTickerMilestoneIdx((prev) => (prev + 1) % tickerMilestones.length);
+                          }
+                        }}
+                        className={cn(
+                          'w-full pt-1.5 mt-0.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums transition-colors',
+                          tickerMilestones.length > 1 && 'cursor-pointer'
+                        )}
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={cn(
+                              'px-1.5 py-0.5 rounded font-black border whitespace-nowrap',
+                              activeTickerMilestone.status === 'win'
+                                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                : activeTickerMilestone.status === 'loss'
+                                  ? 'bg-rose-500/20 border-rose-400/40 text-rose-300'
+                                  : 'bg-indigo-500/25 border-indigo-400/40 text-indigo-200'
+                            )}
+                          >
+                            🎯 {activeTickerMilestone.milestone.over} {lang === 'bn' ? 'ওভ' : 'Ov'} · {activeTickerMilestone.milestone.runs}
+                            {activeTickerMilestone.milestone.condition === 'more' ? '+' : '≤'}
+                          </span>
+                          {activeTickerMilestone.status === 'pending' ? (
+                            <>
+                              <span className="text-amber-300 font-bold whitespace-nowrap">
+                                {activeTickerMilestone.milestone.condition === 'more'
+                                  ? lang === 'bn'
+                                    ? `দরকার ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft} বল)`
+                                    : `Need ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft}b)`
+                                  : lang === 'bn'
+                                    ? `সীমা বাকি ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft} বল)`
+                                    : `Max left ${Math.max(0, activeTickerMilestone.remaining)} (${activeTickerMilestone.ballsLeft}b)`}
+                              </span>
+                              <span className="text-cyan-300 font-bold whitespace-nowrap">
+                                · RRR {activeTickerMilestone.rrr}
+                              </span>
+                              <span
+                                className={cn(
+                                  'font-bold whitespace-nowrap',
+                                  (activeTickerMilestone.milestone.condition === 'lessOrEqual'
+                                    ? activeTickerMilestone.diff >= 0
+                                    : activeTickerMilestone.diff <= 0)
+                                    ? 'text-emerald-300'
+                                    : 'text-rose-300'
+                                )}
+                              >
+                                · DIF {activeTickerMilestone.diffStr}
+                              </span>
+                            </>
+                          ) : (
+                            <span
+                              className={cn(
+                                'font-black whitespace-nowrap',
+                                activeTickerMilestone.status === 'win' ? 'text-emerald-300' : 'text-rose-300'
+                              )}
+                            >
+                              {activeTickerMilestone.status === 'win'
+                                ? (lang === 'bn' ? '✅ মাইলস্টোন জয়ী' : '✅ Milestone Won')
+                                : (lang === 'bn' ? '❌ মাইলস্টোন মিস' : '❌ Milestone Lost')}
+                            </span>
+                          )}
+                        </div>
+
+                        {tickerMilestones.length > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-white/10 border border-white/15 text-[9px] font-black text-slate-200 shrink-0">
+                            {(tickerMilestoneIdx % tickerMilestones.length) + 1}/{tickerMilestones.length}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
               </div>

@@ -5292,6 +5292,7 @@ export default function App() {
   }, [matchLineupView]);
   const matchLineupViewRef = useRef<'lineup' | 'dual' | 'single'>(matchLineupView);
   matchLineupViewRef.current = matchLineupView;
+  const [tickerVisibleMatchId, setTickerVisibleMatchId] = useState<string | null>(null);
   const [lineupPageIndex, setLineupPageIndex] = useState<number>(0);
   const lineupPageIndexRef = useRef<number>(lineupPageIndex);
   lineupPageIndexRef.current = lineupPageIndex;
@@ -15824,20 +15825,22 @@ export default function App() {
                                     <span className="px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-300 text-[10px] font-black uppercase tracking-wider shrink-0">
                                       ⚽ {lang === 'bn' ? 'ফুটবল' : 'Football'}
                                     </span>
-                                    <span className={cn(
-                                      "text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border shrink-0",
-                                      fbHdrUpcoming
-                                        ? "text-amber-300 bg-amber-500/15 border-amber-500/30"
-                                        : fbHdrFinished
-                                          ? "text-emerald-300 bg-emerald-500/20 border-emerald-500/40"
-                                          : "text-emerald-400 bg-emerald-500/15 border-emerald-500/30"
-                                    )}>
-                                      {fbHdrUpcoming
-                                        ? (lang === 'bn' ? '⏰ এখনো শুরু হয়নি' : '⏰ Upcoming')
-                                        : fbHdrFinished
-                                          ? (lang === 'bn' ? '🏁 সমাপ্ত (FT)' : '🏁 FT • Finished')
-                                          : (match.footballMinute || 'Live')}
-                                    </span>
+                                    {!(tickerVisibleMatchId === match.id) && (
+                                      <span className={cn(
+                                        "text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border shrink-0",
+                                        fbHdrUpcoming
+                                          ? "text-amber-300 bg-amber-500/15 border-amber-500/30"
+                                          : fbHdrFinished
+                                            ? "text-emerald-300 bg-emerald-500/20 border-emerald-500/40"
+                                            : "text-emerald-400 bg-emerald-500/15 border-emerald-500/30"
+                                      )}>
+                                        {fbHdrUpcoming
+                                          ? (lang === 'bn' ? '⏰ এখনো শুরু হয়নি' : '⏰ Upcoming')
+                                          : fbHdrFinished
+                                            ? (lang === 'bn' ? '🏁 সমাপ্ত (FT)' : '🏁 FT • Finished')
+                                            : (match.footballMinute || 'Live')}
+                                      </span>
+                                    )}
                                   </div>
 
                                   <div className="flex items-center gap-1.5 shrink-0">
@@ -15878,7 +15881,7 @@ export default function App() {
 
                                 <div className="flex items-center justify-center px-2.5 py-1 rounded-xl bg-white/[0.04] border border-white/10">
                                   <span className="font-black text-xs sm:text-sm text-white text-center leading-tight break-words">
-                                    {fbHdrUpcoming
+                                    {fbHdrUpcoming || tickerVisibleMatchId === match.id
                                       ? `${fbHdrT1} vs ${fbHdrT2}`
                                       : `${fbHdrT1} ${match.footballScore1 ?? 0} - ${match.footballScore2 ?? 0} ${fbHdrT2}`}
                                   </span>
@@ -15899,13 +15902,16 @@ export default function App() {
                               onDeleteMatch={!linkedMatchIdsSet.has(match.id) && !match.isDefaultMatch && !match.isSystemLocked ? () => deleteMatch(match.id) : undefined}
                               lang={lang}
                               highlightMoments={highlightsByMatchId[match.id] || []}
+                              onTickerActiveChange={(active) => {
+                                setTickerVisibleMatchId((prev) => (active ? match.id : prev === match.id ? null : prev));
+                              }}
                             />
                           </div>
                         </div>
                       ) : (
                         <div className="w-full flex flex-col gap-2">
-                          {/* Top Milestone Capsule Badges (RUN, BAL, DIF, DOT, SIX) — Shown at the top of Single View ONLY when the match has a milestone attached */}
-                          {(match.targetMilestones || []).length > 0 && rotatedMilestoneData && (
+                          {/* Top Milestone Capsule Badges (RUN, BAL, DIF, DOT, SIX) — Hidden while Broadcast Ticker displays milestones */}
+                          {!(tickerVisibleMatchId === match.id) && (match.targetMilestones || []).length > 0 && rotatedMilestoneData && (
                             <div
                               onClick={(e) => e.stopPropagation()}
                               className="grid grid-cols-3 gap-1.5 w-full animate-fade-in cursor-default"
@@ -15981,6 +15987,9 @@ export default function App() {
                               onDeleteMatch={() => deleteMatch(match.id)}
                               onOpenPlayerProfile={(name, team) => setPlayerProfileTarget({ name, team })}
                               highlightMoments={highlightsByMatchId[match.id] || []}
+                              onTickerActiveChange={(active) => {
+                                setTickerVisibleMatchId((prev) => (active ? match.id : prev === match.id ? null : prev));
+                              }}
                               resolvedBattingInfo={resolveCricketMatchTeamsAndScores(match, isUpcomingMatch)}
                             />
                           </div>
@@ -17362,8 +17371,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Milestones Sections — Only displayed for the specific match that has milestones (or when adding one) */}
-        {activeSubPage === 'scorer' && matchLineupView === 'single' && match.sport !== 'football' && displayConfigs.showMilestones && !isFocusMode && ((match.targetMilestones || []).length > 0 || isAddingMilestone) && (
+        {/* Milestones Sections — Only displayed for the specific match that has milestones (hidden while Broadcast Ticker shows milestones unless adding one) */}
+        {activeSubPage === 'scorer' && matchLineupView === 'single' && match.sport !== 'football' && displayConfigs.showMilestones && !isFocusMode && (tickerVisibleMatchId !== match.id || isAddingMilestone) && ((match.targetMilestones || []).length > 0 || isAddingMilestone) && (
           <div className={cn(
             "transition-all duration-300 flex flex-col gap-0",
             lockedSections.milestones && "sticky top-[60px] md:top-[80px] z-30 shadow-xl"
@@ -18926,8 +18935,8 @@ export default function App() {
         {/* Dashboard Sections Wrapper - ONLY visible when on main 'scorer' screen */}
         {activeSubPage === 'scorer' && matchLineupView === 'single' && match.sport !== 'football' && (
         <>
-        {/* Scoreboard Banner Section */}
-        {displayConfigs.showLiveStatus && !isFocusMode && hasLiveMatch && (
+        {/* Scoreboard Banner Section (Hidden while Broadcast Ticker displays score/overs/CRR/milestones) */}
+        {displayConfigs.showLiveStatus && !isFocusMode && hasLiveMatch && tickerVisibleMatchId !== match.id && (
           <div className={cn(
             "transition-all duration-300",
             lockedSections.scoreboard && "sticky top-0 z-50 shadow-xl"
@@ -19563,7 +19572,7 @@ export default function App() {
           </div>
         )}
 
-        {displayConfigs.showRecentBalls && !isFocusMode && (
+        {displayConfigs.showRecentBalls && !isFocusMode && tickerVisibleMatchId !== match.id && (
           <div className={cn(
             "transition-all duration-300",
             lockedSections.stats && "sticky top-[100px] md:top-[120px] z-40 shadow-xl"
@@ -20027,7 +20036,7 @@ export default function App() {
                             {lang === 'bn' ? 'ম্যাচ লিংক থেকে লাইভ স্কোর যুক্ত হচ্ছে' : 'Live Score Syncing from Match Link'}
                           </span>
                           <span className="text-[12px] font-mono font-bold truncate max-w-[260px] sm:max-w-md text-slate-300">
-                            {match.liveStatusText || match.liveMatchUrl}
+                            {tickerVisibleMatchId === match.id ? match.liveMatchUrl : (match.liveStatusText || match.liveMatchUrl)}
                           </span>
                         </div>
                       </div>
@@ -20067,7 +20076,7 @@ export default function App() {
                     </div>
 
                     {/* Prominent Match Stats Strip: টার্গেট ওভার, এবং ২য় ইনিংসে টার্গেট রান */}
-                    <div className={cn("w-full grid gap-2 pt-3 border-t border-slate-800", resolveCricketMatchTeamsAndScores(match, isUpcomingMatch).hasCompletedFirstInnings ? "grid-cols-2" : "grid-cols-1")}>
+                    <div className={cn("w-full grid gap-2 pt-3 border-t border-slate-800", (resolveCricketMatchTeamsAndScores(match, isUpcomingMatch).hasCompletedFirstInnings && tickerVisibleMatchId !== match.id) ? "grid-cols-2" : "grid-cols-1")}>
                       {/* টার্গেট ওভার (Editable on click) */}
                       <div 
                         onClick={() => {
@@ -20093,8 +20102,8 @@ export default function App() {
                         </span>
                       </div>
 
-                      {/* টার্গেট রান (শুধুমাত্র ২য় ইনিংসে দৃশ্যমান, ১ম ইনিংসে লুকানো) */}
-                      {resolveCricketMatchTeamsAndScores(match, isUpcomingMatch).hasCompletedFirstInnings && (
+                      {/* টার্গেট রান (শুধুমাত্র ২য় ইনিংসে দৃশ্যমান, এবং Ticker সক্রিয় থাকলে অদৃশ্য) */}
+                      {tickerVisibleMatchId !== match.id && resolveCricketMatchTeamsAndScores(match, isUpcomingMatch).hasCompletedFirstInnings && (
                         <div 
                           onClick={() => {
                             setTargetManagerInitialFocus('target');
@@ -20139,7 +20148,8 @@ export default function App() {
                       )}
                     </div>
 
-                    {/* Multiple Targets Strip: ১ম ইনিংস এবং ২য় ইনিংস উভয় ইনিংসে দৃশ্যমান */}
+                    {/* Multiple Targets Strip: ১ম ইনিংস এবং ২য় ইনিংস উভয় ইনিংসে দৃশ্যমান (Ticker চালু থাকলে লুকানো) */}
+                    {tickerVisibleMatchId !== match.id && (
                     <div className="w-full flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-800">
                       <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                         <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1">
@@ -20238,6 +20248,7 @@ export default function App() {
                         </Button>
                       </div>
                     </div>
+                    )}
                   </div>
 
                   <p className="text-[11px] text-slate-400 mt-2.5 text-center font-medium">

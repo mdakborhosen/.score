@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Globe,
@@ -94,6 +94,7 @@ interface CricketMatchArenaProps {
   onDeleteMatch?: () => void;
   onOpenPlayerProfile?: (playerName: string, teamName?: string) => void;
   highlightMoments?: HighlightMomentItem[];
+  onTickerActiveChange?: (active: boolean) => void;
   resolvedBattingInfo: {
     cleanT1: string;
     cleanT2: string;
@@ -139,6 +140,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
   onDeleteMatch,
   onOpenPlayerProfile,
   highlightMoments = [],
+  onTickerActiveChange,
   resolvedBattingInfo
 }) => {
   const [showCricfyTv, setShowCricfyTv] = useState<boolean>(() => {
@@ -149,6 +151,20 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
       return true;
     }
   });
+  const [isCricfyTickerOpen, setIsCricfyTickerOpen] = useState<boolean>(false);
+  const isTickerActive = showCricfyTv && isCricfyTickerOpen;
+
+  const onTickerActiveChangeRef = useRef(onTickerActiveChange);
+  onTickerActiveChangeRef.current = onTickerActiveChange;
+  useEffect(() => {
+    onTickerActiveChangeRef.current?.(isTickerActive);
+  }, [isTickerActive, match.id]);
+  useEffect(() => {
+    return () => {
+      onTickerActiveChangeRef.current?.(false);
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem('cricfy-tv-arena-open-v1', String(showCricfyTv));
@@ -2663,8 +2679,9 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
         </div>
 
         {/* ====================================================================
-            ROW 1: HORIZONTAL BROADCAST TEAMS & SCORES STRIP (Team 1 | VS | Team 2)
+            ROW 1: HORIZONTAL BROADCAST TEAMS & SCORES STRIP (Hidden while Broadcast Ticker shows score/overs)
             ==================================================================== */}
+        {!isTickerActive && (
         <div className="relative z-10 flex items-center justify-between gap-2 pt-3.5 pb-3">
           {/* Team 1 (Left Side: Circular Crest on Far Left + Name & Score/Overs Inline) */}
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -3017,17 +3034,19 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
             </div>
           </div>
         </div>
+        )}
 
         {/* ====================================================================
             ROW 2: FIXED-SIZE PERMANENT CENTER ANIMATION BANNER OR CRICFY TV PLAYER
             ==================================================================== */}
-        <div className="mb-2.5">
+        <div className={cn("mb-2.5", isTickerActive && "mt-3")}>
           {showCricfyTv ? (
             <CricfyTvLivePlayer
               match={match}
               lang={lang}
               onUpdateMatch={onUpdateMatch}
               onClose={() => setShowCricfyTv(false)}
+              onTickerVisibilityChange={setIsCricfyTickerOpen}
             />
           ) : (
             <LiveMatchVideoAnimation
@@ -3051,61 +3070,87 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
         </div>
 
         {/* ====================================================================
-            ROW 3: 3-COLUMN ACTIVE PLAYERS BROADCAST BAR (Batter* | Batter | Bowler)
+            ROW 3: ACTIVE PLAYERS BROADCAST BAR
+            (When Broadcast Ticker is active, Striker & Bowler are hidden here since Ticker displays them, leaving only Non-Striker)
             ==================================================================== */}
         <div className="relative z-10 rounded-2xl bg-slate-950/80 border border-white/10 overflow-hidden mb-3">
-          {/* 3-Column Header Row */}
-          <div className="grid grid-cols-3 divide-x divide-white/10 bg-white/[0.04] border-b border-white/10 text-[11px] sm:text-xs font-bold">
-            <div className="px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between">
-              <span className="text-emerald-400">Batter*</span>
-              <button
-                type="button"
-                onClick={onSwapStrike}
-                className="text-slate-400 hover:text-emerald-300 flex items-center cursor-pointer transition-colors"
-                title={lang === 'bn' ? 'স্ট্রাইক পরিবর্তন করুন' : 'Swap Strike'}
-              >
-                <ArrowLeftRight size={11} />
-              </button>
+          {/* Header Row */}
+          <div className={cn(
+            "grid divide-x divide-white/10 bg-white/[0.04] border-b border-white/10 text-[11px] sm:text-xs font-bold",
+            isTickerActive ? "grid-cols-1" : "grid-cols-3"
+          )}>
+            {!isTickerActive && (
+              <div className="px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between">
+                <span className="text-emerald-400">Batter*</span>
+                <button
+                  type="button"
+                  onClick={onSwapStrike}
+                  className="text-slate-400 hover:text-emerald-300 flex items-center cursor-pointer transition-colors"
+                  title={lang === 'bn' ? 'স্ট্রাইক পরিবর্তন করুন' : 'Swap Strike'}
+                >
+                  <ArrowLeftRight size={11} />
+                </button>
+              </div>
+            )}
+            <div className="px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between text-slate-200">
+              <span>{isTickerActive ? (lang === 'bn' ? 'নন-স্ট্রাইকার (Batter)' : 'Batter (Non-Striker)') : 'Batter'}</span>
+              {isTickerActive && (
+                <button
+                  type="button"
+                  onClick={onSwapStrike}
+                  className="text-slate-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors text-[10px]"
+                  title={lang === 'bn' ? 'স্ট্রাইক পরিবর্তন করুন' : 'Swap Strike'}
+                >
+                  <ArrowLeftRight size={11} />
+                  <span>{lang === 'bn' ? 'স্ট্রাইক বদল' : 'Swap Strike'}</span>
+                </button>
+              )}
             </div>
-            <div className="px-2.5 sm:px-3.5 py-1.5 text-slate-200">Batter</div>
-            <div className="px-2.5 sm:px-3.5 py-1.5 text-cyan-400">Bowler</div>
+            {!isTickerActive && (
+              <div className="px-2.5 sm:px-3.5 py-1.5 text-cyan-400">Bowler</div>
+            )}
           </div>
 
-          {/* 3-Column Stats Body (Stacked player details matching reference design) */}
-          <div className="grid grid-cols-3 divide-x divide-white/10">
-            {/* Column 1: Striker (Batter*) */}
-            <motion.div
-              key={`striker-col-${strikerIdx}-${strikerBatter.name}`}
-              initial={{ opacity: 0.65, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.22, ease: 'easeOut' }}
-              onClick={() => strikerIdx >= 0 && onEditPlayer(strikerIdx)}
-              className={`px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors min-w-0 ${strikerIdx >= 0 ? 'cursor-pointer' : 'opacity-70'}`}
-              title={lang === 'bn' ? 'ব্যাটসম্যান এডিট করতে ক্লিক করুন' : 'Click to edit batter'}
-            >
-              <div className="font-bold text-xs sm:text-sm text-white break-words leading-tight">
-                {strikerBatter.name}{strikerIdx >= 0 ? '*' : ''}
-              </div>
-              <div className="flex items-baseline gap-1 mt-1 font-mono tabular-nums">
-                <motion.span
-                  key={`striker-runs-${strikerBatter.runs}`}
-                  initial={{ scale: 1.18, opacity: 0.65 }}
-                  animate={{ scale: [1.18, 0.98, 1], opacity: [0.65, 1] }}
-                  transition={{ duration: 0.32, ease: 'easeOut' }}
-                  className="text-sm sm:text-base font-black text-emerald-400 inline-block origin-bottom"
-                >
-                  {strikerBatter.runs}
-                </motion.span>
-                <span className="text-[11px] sm:text-xs text-slate-400">({strikerBatter.balls})</span>
-              </div>
-              <div className="flex items-center gap-2 mt-1 text-[10px] sm:text-xs font-mono text-slate-400">
-                <span>4s: <strong className="text-white font-bold">{strikerBatter.fours || 0}</strong></span>
-                <span>6s: <strong className="text-white font-bold">{strikerBatter.sixes || 0}</strong></span>
-              </div>
-              <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-0.5">
-                <span>SR: <strong className="text-emerald-400 font-bold">{strikerSR}</strong></span>
-              </div>
-            </motion.div>
+          {/* Stats Body */}
+          <div className={cn(
+            "grid divide-x divide-white/10",
+            isTickerActive ? "grid-cols-1" : "grid-cols-3"
+          )}>
+            {/* Column 1: Striker (Batter*) — Hidden when Ticker is active */}
+            {!isTickerActive && (
+              <motion.div
+                key={`striker-col-${strikerIdx}-${strikerBatter.name}`}
+                initial={{ opacity: 0.65, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
+                onClick={() => strikerIdx >= 0 && onEditPlayer(strikerIdx)}
+                className={`px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors min-w-0 ${strikerIdx >= 0 ? 'cursor-pointer' : 'opacity-70'}`}
+                title={lang === 'bn' ? 'ব্যাটসম্যান এডিট করতে ক্লিক করুন' : 'Click to edit batter'}
+              >
+                <div className="font-bold text-xs sm:text-sm text-white break-words leading-tight">
+                  {strikerBatter.name}{strikerIdx >= 0 ? '*' : ''}
+                </div>
+                <div className="flex items-baseline gap-1 mt-1 font-mono tabular-nums">
+                  <motion.span
+                    key={`striker-runs-${strikerBatter.runs}`}
+                    initial={{ scale: 1.18, opacity: 0.65 }}
+                    animate={{ scale: [1.18, 0.98, 1], opacity: [0.65, 1] }}
+                    transition={{ duration: 0.32, ease: 'easeOut' }}
+                    className="text-sm sm:text-base font-black text-emerald-400 inline-block origin-bottom"
+                  >
+                    {strikerBatter.runs}
+                  </motion.span>
+                  <span className="text-[11px] sm:text-xs text-slate-400">({strikerBatter.balls})</span>
+                </div>
+                <div className="flex items-center gap-2 mt-1 text-[10px] sm:text-xs font-mono text-slate-400">
+                  <span>4s: <strong className="text-white font-bold">{strikerBatter.fours || 0}</strong></span>
+                  <span>6s: <strong className="text-white font-bold">{strikerBatter.sixes || 0}</strong></span>
+                </div>
+                <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-0.5">
+                  <span>SR: <strong className="text-emerald-400 font-bold">{strikerSR}</strong></span>
+                </div>
+              </motion.div>
+            )}
 
             {/* Column 2: Non-Striker (Batter) */}
             <motion.div
@@ -3114,13 +3159,15 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.22, ease: 'easeOut' }}
               onClick={() => nonStrikerIdx >= 0 && onEditPlayer(nonStrikerIdx)}
-              className={`px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors min-w-0 ${nonStrikerIdx >= 0 ? 'cursor-pointer' : 'opacity-70'}`}
+              className={`px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors min-w-0 ${
+                isTickerActive ? 'flex items-center justify-between gap-3 flex-wrap' : ''
+              } ${nonStrikerIdx >= 0 ? 'cursor-pointer' : 'opacity-70'}`}
               title={lang === 'bn' ? 'ব্যাটসম্যান এডিট করতে ক্লিক করুন' : 'Click to edit batter'}
             >
               <div className="font-bold text-xs sm:text-sm text-white break-words leading-tight">
                 {nonStrikerBatter.name}
               </div>
-              <div className="flex items-baseline gap-1 mt-1 font-mono tabular-nums">
+              <div className={cn("flex items-baseline gap-1 font-mono tabular-nums", isTickerActive ? "mt-0" : "mt-1")}>
                 <motion.span
                   key={`nonstriker-runs-${nonStrikerBatter.runs}`}
                   initial={{ scale: 1.18, opacity: 0.65 }}
@@ -3132,55 +3179,57 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
                 </motion.span>
                 <span className="text-[11px] sm:text-xs text-slate-400">({nonStrikerBatter.balls})</span>
               </div>
-              <div className="flex items-center gap-2 mt-1 text-[10px] sm:text-xs font-mono text-slate-400">
+              <div className={cn("flex items-center gap-2 text-[10px] sm:text-xs font-mono text-slate-400", isTickerActive ? "mt-0" : "mt-1")}>
                 <span>4s: <strong className="text-white font-bold">{nonStrikerBatter.fours || 0}</strong></span>
                 <span>6s: <strong className="text-white font-bold">{nonStrikerBatter.sixes || 0}</strong></span>
               </div>
-              <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-0.5">
+              <div className={cn("text-[10px] sm:text-xs font-mono text-slate-400", isTickerActive ? "mt-0" : "mt-0.5")}>
                 <span>SR: <strong className="text-cyan-400 font-bold">{nonStrikerSR}</strong></span>
               </div>
             </motion.div>
 
-            {/* Column 3: Active Bowler */}
-            <div
-              onClick={() => toggleTeamDropdown(isT2Batting ? 'team2' : 'team1')}
-              className="px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors cursor-pointer min-w-0"
-              title={lang === 'bn' ? 'বোলিং স্কোরকার্ড দেখতে ক্লিক করুন' : 'Click to view bowling scorecard'}
-            >
-              <div className="font-bold text-xs sm:text-sm text-white break-words leading-tight">
-                {activeBowlerStats.name}
+            {/* Column 3: Active Bowler — Hidden when Ticker is active */}
+            {!isTickerActive && (
+              <div
+                onClick={() => toggleTeamDropdown(isT2Batting ? 'team2' : 'team1')}
+                className="px-2.5 sm:px-3.5 py-2.5 hover:bg-white/[0.04] transition-colors cursor-pointer min-w-0"
+                title={lang === 'bn' ? 'বোলিং স্কোরকার্ড দেখতে ক্লিক করুন' : 'Click to view bowling scorecard'}
+              >
+                <div className="font-bold text-xs sm:text-sm text-white break-words leading-tight">
+                  {activeBowlerStats.name}
+                </div>
+                <div className="flex items-baseline gap-1 mt-1 font-mono tabular-nums">
+                  <span className="text-sm sm:text-base font-black text-cyan-400 inline-flex items-baseline">
+                    <motion.span
+                      key={`bw-wkts-${activeBowlerStats.wickets}`}
+                      initial={{ scale: 1.25, opacity: 0.65, color: '#fb7185' }}
+                      animate={{ scale: [1.25, 0.96, 1], opacity: [0.65, 1], color: ['#fb7185', '#22d3ee'] }}
+                      transition={{ duration: 0.36, ease: 'easeOut' }}
+                      className="inline-block"
+                    >
+                      {activeBowlerStats.wickets}
+                    </motion.span>
+                    <span>-</span>
+                    <motion.span
+                      key={`bw-runs-${activeBowlerStats.runs}`}
+                      initial={{ scale: 1.15, opacity: 0.7 }}
+                      animate={{ scale: [1.15, 0.98, 1], opacity: [0.7, 1] }}
+                      transition={{ duration: 0.32, ease: 'easeOut' }}
+                      className="inline-block"
+                    >
+                      {activeBowlerStats.runs}
+                    </motion.span>
+                  </span>
+                  <span className="text-[11px] sm:text-xs text-slate-400">({activeBowlerStats.overs})</span>
+                </div>
+                <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-1">
+                  <span>M: <strong className="text-white font-bold">{activeBowlerStats.maidens ?? 0}</strong></span>
+                </div>
+                <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-0.5">
+                  <span>ECON: <strong className="text-amber-400 font-bold">{activeBowlerStats.economy || '0.00'}</strong></span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-1 mt-1 font-mono tabular-nums">
-                <span className="text-sm sm:text-base font-black text-cyan-400 inline-flex items-baseline">
-                  <motion.span
-                    key={`bw-wkts-${activeBowlerStats.wickets}`}
-                    initial={{ scale: 1.25, opacity: 0.65, color: '#fb7185' }}
-                    animate={{ scale: [1.25, 0.96, 1], opacity: [0.65, 1], color: ['#fb7185', '#22d3ee'] }}
-                    transition={{ duration: 0.36, ease: 'easeOut' }}
-                    className="inline-block"
-                  >
-                    {activeBowlerStats.wickets}
-                  </motion.span>
-                  <span>-</span>
-                  <motion.span
-                    key={`bw-runs-${activeBowlerStats.runs}`}
-                    initial={{ scale: 1.15, opacity: 0.7 }}
-                    animate={{ scale: [1.15, 0.98, 1], opacity: [0.7, 1] }}
-                    transition={{ duration: 0.32, ease: 'easeOut' }}
-                    className="inline-block"
-                  >
-                    {activeBowlerStats.runs}
-                  </motion.span>
-                </span>
-                <span className="text-[11px] sm:text-xs text-slate-400">({activeBowlerStats.overs})</span>
-              </div>
-              <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-1">
-                <span>M: <strong className="text-white font-bold">{activeBowlerStats.maidens ?? 0}</strong></span>
-              </div>
-              <div className="text-[10px] sm:text-xs font-mono text-slate-400 mt-0.5">
-                <span>ECON: <strong className="text-amber-400 font-bold">{activeBowlerStats.economy || '0.00'}</strong></span>
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -3209,7 +3258,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
                     {cleanT1} {lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}
                   </div>
                   <div className="text-[10px] text-emerald-300/90 font-mono truncate">
-                    {isTeam1YetToBat ? (lang === 'bn' ? 'প্লেয়ার তালিকা' : 'Players & Stats') : team1DisplayScore}
+                    {isTickerActive || isTeam1YetToBat ? (lang === 'bn' ? 'প্লেয়ার তালিকা' : 'Players & Stats') : team1DisplayScore}
                   </div>
                 </div>
               </div>
@@ -3241,7 +3290,7 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
                     {cleanT2} {lang === 'bn' ? 'স্কোরকার্ড' : 'Scorecard'}
                   </div>
                   <div className="text-[10px] text-cyan-300/90 font-mono truncate">
-                    {isTeam2YetToBat ? (lang === 'bn' ? 'প্লেয়ার তালিকা' : 'Players & Stats') : team2DisplayScore}
+                    {isTickerActive || isTeam2YetToBat ? (lang === 'bn' ? 'প্লেয়ার তালিকা' : 'Players & Stats') : team2DisplayScore}
                   </div>
                 </div>
               </div>
@@ -3261,9 +3310,9 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
           )}
 
           {/* ====================================================================
-              RECENT OVERS BAR (এক্স্যাক্ট ডিজাইন: 13th [ 1 ] [ 1 ] [ 0 ] [ 0 ] [ 0 ] | 12th [ 6 ] [ 0 ] [ 0 ])
+              RECENT OVERS BAR (Hidden while Broadcast Ticker shows recent balls)
               ==================================================================== */}
-          {!isUpcomingMatch && recentTwoOvers.length > 0 && (
+          {!isTickerActive && !isUpcomingMatch && recentTwoOvers.length > 0 && (
             <div className="p-2 sm:p-2.5 rounded-2xl bg-[#f2f3f5] dark:bg-[#111625] border border-slate-300/80 dark:border-slate-800/80 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar shadow-xs">
               {recentTwoOvers.map((ov, ovIdx) => (
                 <React.Fragment key={`recent-over-${ov.overNumber}-${ovIdx}`}>
@@ -3388,8 +3437,8 @@ export const CricketMatchArena: React.FC<CricketMatchArenaProps> = ({
               </button>
             </div>
 
-            {/* Fallback compact display if recentTwoOvers is empty but liveRecentBalls exists */}
-            {recentTwoOvers.length === 0 && match.liveRecentBalls && match.liveRecentBalls.length > 0 && (
+            {/* Fallback compact display if recentTwoOvers is empty but liveRecentBalls exists (Hidden while Ticker is active) */}
+            {!isTickerActive && recentTwoOvers.length === 0 && match.liveRecentBalls && match.liveRecentBalls.length > 0 && (
               <div className="flex items-center gap-2 font-sans overflow-x-auto no-scrollbar py-1">
                 <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                   {getOrdinalOver(Math.floor(match.balls / (ballsPerOver || 6)) + ((match.balls % (ballsPerOver || 6)) > 0 ? 1 : 0) || 1)}

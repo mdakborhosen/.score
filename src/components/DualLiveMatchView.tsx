@@ -51,6 +51,10 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
     left: false,
     right: false
   });
+  const [tickerVisibleSlots, setTickerVisibleSlots] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false
+  });
 
   const leftMatch = useMemo(
     () => matches.find((m) => m.id === primaryMatchId) || matches[0],
@@ -97,6 +101,7 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
     const isFav = favSet.has(t1.trim().toLowerCase()) || favSet.has(t2.trim().toLowerCase());
     const recentBalls = [...(m.liveRecentBalls || []).slice(-6)].reverse();
     const isTvOpen = tvOpenSlots[slot];
+    const isTickerActive = isTvOpen && tickerVisibleSlots[slot];
 
     return (
       <div
@@ -170,8 +175,8 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
           </div>
         </div>
 
-        {/* Scoreboard Summary */}
-        {isFootball ? (
+        {/* Scoreboard Summary (hidden while this pane's Broadcast Ticker displays it) */}
+        {!isTickerActive && (isFootball ? (
           <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2 font-mono tabular-nums">
               <div className="text-sm font-bold text-white truncate flex-1">{t1}</div>
@@ -253,7 +258,7 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
               </div>
             )}
           </div>
-        )}
+        ))}
 
         {/* Embedded Cricfy TV stream / graphics toggle per split pane */}
         {isTvOpen && (
@@ -262,6 +267,9 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
             lang={lang}
             onUpdateMatch={(updater) => onUpdateMatchById(m.id, updater)}
             onClose={() => setTvOpenSlots((prev) => ({ ...prev, [slot]: false }))}
+            onTickerVisibilityChange={(vis) =>
+              setTickerVisibleSlots((prev) => (prev[slot] === vis ? prev : { ...prev, [slot]: vis }))
+            }
             compactHeader
           />
         )}

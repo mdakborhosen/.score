@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Clock, Share2, Plus, Trash2, Edit3, Check, X, 
   RefreshCw, Activity
@@ -24,6 +24,7 @@ interface FootballMatchArenaProps {
   onDeleteMatch?: () => void;
   lang: 'en' | 'bn';
   highlightMoments?: HighlightMomentItem[];
+  onTickerActiveChange?: (active: boolean) => void;
 }
 
 export const getFootballSourceHref = (m: MatchState): string => {
@@ -45,7 +46,8 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
   onMoveToSection,
   onDeleteMatch,
   lang,
-  highlightMoments = []
+  highlightMoments = [],
+  onTickerActiveChange
 }) => {
   const [showCricfyTv, setShowCricfyTv] = useState<boolean>(() => {
     try {
@@ -55,6 +57,20 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
       return true;
     }
   });
+  const [isCricfyTickerOpen, setIsCricfyTickerOpen] = useState<boolean>(false);
+  const isTickerActive = showCricfyTv && isCricfyTickerOpen;
+
+  const onTickerActiveChangeRef = useRef(onTickerActiveChange);
+  onTickerActiveChangeRef.current = onTickerActiveChange;
+  useEffect(() => {
+    onTickerActiveChangeRef.current?.(isTickerActive);
+  }, [isTickerActive, match.id]);
+  useEffect(() => {
+    return () => {
+      onTickerActiveChangeRef.current?.(false);
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem('cricfy-tv-arena-open-v1', String(showCricfyTv));
@@ -397,7 +413,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             </h2>
             <span className="text-[11px] uppercase font-black text-[#4b83f2] tracking-wider mt-0.5">HOME</span>
             {/* Inline Team 1 Goal Scorers */}
-            {goals.filter(g => g.team === 'team1').length > 0 && (
+            {!isTickerActive && goals.filter(g => g.team === 'team1').length > 0 && (
               <div className="mt-2 space-y-0.5 text-xs text-slate-200 font-medium">
                 {goals
                   .filter(g => g.team === 'team1')
@@ -412,9 +428,9 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             )}
           </div>
 
-          {/* Center: Glowing Score (or VS if not started) & Match Clock */}
+          {/* Center: Glowing Score (or VS if not started / ticker active) & Match Clock */}
           <div className="col-span-1 flex flex-col items-center justify-center text-center">
-            {isUpc ? (
+            {isUpc || isTickerActive ? (
               <div className="flex flex-col items-center justify-center">
                 <span className="font-mono font-black text-2xl sm:text-3xl text-amber-300 tracking-widest px-3 py-1 rounded-2xl bg-amber-500/10 border border-amber-500/30">
                   VS
@@ -443,7 +459,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             )}
 
             {/* Match Minute Clock Pill */}
-            {isEditingMinute ? (
+            {!isTickerActive && (isEditingMinute ? (
               <div className="flex items-center gap-1 mt-3">
                 <input
                   type="text"
@@ -487,7 +503,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
                 <Clock size={12} className={isFinished ? 'text-amber-400' : 'text-blue-400'} />
                 <span>{isFinished ? 'FT' : isUpc ? (lang === 'bn' ? 'আপকামিং' : 'Upcoming') : minute}</span>
               </div>
-            )}
+            ))}
             {isUpc && (
               <div className="mt-2">
                 <MatchCountdownBadge
@@ -518,7 +534,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
             </h2>
             <span className="text-[11px] uppercase font-black text-[#14b8a6] tracking-wider mt-0.5">AWAY</span>
             {/* Inline Team 2 Goal Scorers */}
-            {goals.filter(g => g.team === 'team2').length > 0 && (
+            {!isTickerActive && goals.filter(g => g.team === 'team2').length > 0 && (
               <div className="mt-2 space-y-0.5 text-xs text-slate-200 font-medium">
                 {goals
                   .filter(g => g.team === 'team2')
@@ -542,6 +558,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
               lang={lang}
               onUpdateMatch={onUpdateMatch}
               onClose={() => setShowCricfyTv(false)}
+              onTickerVisibilityChange={setIsCricfyTickerOpen}
             />
           ) : (
             <LiveMatchVideoAnimation
@@ -681,7 +698,8 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
         />
       )}
 
-      {/* 2. Goal Timeline & Scorers Section (Matches Image 3) */}
+      {/* 2. Goal Timeline & Scorers Section (Matches Image 3) — Hidden while Broadcast Ticker shows goals */}
+      {(!isTickerActive || isAddingGoal) && (
       <div className="w-full rounded-[26px] bg-[#0d1323] border border-slate-800/90 p-4 sm:p-5 shadow-xl space-y-3 text-white">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -820,6 +838,7 @@ export const FootballMatchArena: React.FC<FootballMatchArenaProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* 3. Cards & Discipline Section (Matches Image 3) */}
       <div className="w-full rounded-[26px] bg-[#0d1323] border border-slate-800/90 p-4 sm:p-5 shadow-xl space-y-3.5 text-white">

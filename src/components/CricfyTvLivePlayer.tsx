@@ -117,6 +117,7 @@ interface CricfyTvLivePlayerProps {
   matchesList?: MatchState[];
   onSelectMatch?: (id: string) => void;
   compactHeader?: boolean;
+  onTickerVisibilityChange?: (visible: boolean) => void;
 }
 
 type StreamKind = 'graphics' | 'hls' | 'video' | 'youtube' | 'iframe';
@@ -245,6 +246,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   matchesList,
   onSelectMatch,
   compactHeader = false,
+  onTickerVisibilityChange,
 }) => {
   const isFootball = match.sport === 'football';
   const initialPrefs = useMemo(() => readCricfyPrefs(), []);
@@ -256,6 +258,19 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
   const [autoPipEnabled, setAutoPipEnabled] = useState<boolean>(initialPrefs.autoPipEnabled);
   const [eventBannersEnabled, setEventBannersEnabled] = useState<boolean>(initialPrefs.eventBannersEnabled);
   const [showBroadcastTicker, setShowBroadcastTicker] = useState<boolean>(initialPrefs.showBroadcastTicker);
+
+  const onTickerVisibilityChangeRef = useRef(onTickerVisibilityChange);
+  onTickerVisibilityChangeRef.current = onTickerVisibilityChange;
+
+  useEffect(() => {
+    onTickerVisibilityChangeRef.current?.(showBroadcastTicker);
+  }, [showBroadcastTicker, match.id]);
+
+  useEffect(() => {
+    return () => {
+      onTickerVisibilityChangeRef.current?.(false);
+    };
+  }, []);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);

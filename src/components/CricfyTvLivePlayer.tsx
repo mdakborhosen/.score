@@ -2216,7 +2216,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                     </span>
                   )}
                   <div className="flex items-center gap-1 overflow-hidden">
-                    {(match.liveRecentBalls || []).slice(-6).map((b, i) => {
+                    {[...(match.liveRecentBalls || []).slice(-6)].reverse().map((b, i) => {
                       const str = String(b || '').trim();
                       const up = str.toUpperCase();
                       const isShort = str.length <= 2;
@@ -2322,7 +2322,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       )}
                       {(match.liveRecentBalls || []).length > 0 && (
                         <div className="flex items-center gap-1 border-l border-white/15 pl-2 shrink-0">
-                          {(match.liveRecentBalls || []).slice(-6).map((b, i) => {
+                          {[...(match.liveRecentBalls || []).slice(-6)].reverse().map((b, i) => {
                             const str = String(b || '').trim();
                             const up = str.toUpperCase();
                             const isShort = str.length <= 2;

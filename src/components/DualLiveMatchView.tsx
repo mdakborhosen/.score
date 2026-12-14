@@ -95,7 +95,7 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
     const s1 = getShortTeamName(t1, 'T1');
     const s2 = getShortTeamName(t2, 'T2');
     const isFav = favSet.has(t1.trim().toLowerCase()) || favSet.has(t2.trim().toLowerCase());
-    const recentBalls = (m.liveRecentBalls || []).slice(-6);
+    const recentBalls = [...(m.liveRecentBalls || []).slice(-6)].reverse();
     const isTvOpen = tvOpenSlots[slot];
 
     return (
@@ -225,15 +225,18 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
                   {lang === 'bn' ? 'শেষ বল:' : 'Recent:'}
                 </span>
                 {recentBalls.map((b, i) => {
-                  const up = String(b || '').toUpperCase().trim();
+                  const str = String(b || '').trim();
+                  const up = str.toUpperCase();
                   const isW = up === 'W' || up.includes('OUT');
                   const is6 = up === '6';
                   const is4 = up === '4';
+                  const isShort = str.length <= 2;
                   return (
                     <span
                       key={`dual-ball-${m.id}-${i}`}
                       className={cn(
-                        'w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-mono font-black shrink-0 border',
+                        'h-6 rounded-full flex items-center justify-center text-[10px] font-mono font-black shrink-0 border whitespace-nowrap',
+                        isShort ? 'w-6' : 'px-2',
                         isW
                           ? 'bg-rose-600/90 border-rose-400 text-white'
                           : is6
@@ -243,7 +246,7 @@ export const DualLiveMatchView: React.FC<DualLiveMatchViewProps> = ({
                               : 'bg-slate-800 border-slate-700 text-slate-200'
                       )}
                     >
-                      {b}
+                      {str}
                     </span>
                   );
                 })}

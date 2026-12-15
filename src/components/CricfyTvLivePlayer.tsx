@@ -1736,7 +1736,15 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
       {/* Optional Match Switcher Strip when opened in Studio Mode */}
       {matchesList && matchesList.length > 1 && onSelectMatch && (
-        <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900/90 border-b border-white/10 overflow-x-auto no-scrollbar">
+        <div
+          data-no-event-swipe="true"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900/90 border-b border-white/10 overflow-x-auto no-scrollbar touch-pan-x"
+        >
           <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 shrink-0">
             {lang === 'bn' ? 'ম্যাচ চ্যানেল:' : 'Matches:'}
           </span>
@@ -2317,7 +2325,15 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                       })()}
                     </div>
 
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full">
+                    <div
+                      data-no-event-swipe="true"
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onTouchMove={(e) => e.stopPropagation()}
+                      onTouchEnd={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onMouseUp={(e) => e.stopPropagation()}
+                      className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full touch-pan-x"
+                    >
                       {activeBatters.striker && (() => {
                         const st = activeBatters.striker;
                         const cleanName = String(st.name || '').replace(/\*+$/, '').trim();
@@ -2536,7 +2552,15 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+              <div
+                data-no-event-swipe="true"
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onMouseUp={(e) => e.stopPropagation()}
+                className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar touch-pan-x"
+              >
                 {ytSuggestions.map((item) => {
                   const isPlayingNow =
                     playerMode === 'stream' &&

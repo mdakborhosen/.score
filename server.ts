@@ -11,6 +11,7 @@ import * as cheerio from "cheerio";
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import { INITIAL_SPORTS_NEWS, type SportsNewsArticle } from "./data/sportsNewsData.ts";
 import { searchYouTubeLiveMatches } from "./src/lib/edge/youtubeLiveSearch.ts";
+import { fetchAllPopularLeagueSchedules, POPULAR_LEAGUES_META } from "./src/lib/edge/leagueSchedules.ts";
 import { detectLiveDramaEvent, type LiveDramaEventKind } from "./src/lib/edge/edgeShared.ts";
 
 dotenv.config();
@@ -7016,6 +7017,33 @@ Return ONLY valid JSON without markdown fences.`
   app.get("/api/youtube/live-suggestions", handleYouTubeLiveSuggestions);
   app.post("/api/youtube/live-suggestions", handleYouTubeLiveSuggestions);
 
+  const leagueSchedulesCache = new Map<string, { time: number; data: any }>();
+  app.get("/api/leagues/schedules", async (req, res) => {
+    try {
+      const sport = String(req.query.sport || "all").toLowerCase().trim();
+      const leagueId = String(req.query.league || "").toLowerCase().trim();
+      const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+      const cacheKey = `${sport}|${leagueId}`;
+      const now = Date.now();
+      const cached = leagueSchedulesCache.get(cacheKey);
+      if (!forceRefresh && cached && now - cached.time < 15 * 60 * 1000) {
+        return res.json(cached.data);
+      }
+      const data = await fetchAllPopularLeagueSchedules({ sport, leagueId });
+      if (data.success && data.leagues.length > 0) {
+        leagueSchedulesCache.set(cacheKey, { time: now, data });
+      }
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        leagues: [],
+        fetchedAt: Date.now(),
+        error: err?.message || "Failed to fetch league schedules",
+      });
+    }
+  });
+
   // Sofascore Web Preview Frame Endpoint (avoids X-Frame-Options: SAMEORIGIN block when previewing Sofascore links in-app)
   app.get("/api/sofascore-web-preview", async (req, res) => {
     try {
@@ -8475,30 +8503,20 @@ Return ONLY valid JSON array with 2 objects matching:
       isSystemLocked: true,
       createdRole: "admin"
     },
-    {
-      id: "series-bpl-2026",
-      name: "Bangladesh Premier League (BPL) 2026",
-      sport: "cricket",
-      format: "T20",
+    ...POPULAR_LEAGUES_META.map((lg) => ({
+      id: `series-${lg.id}`,
+      name: lg.nameEn,
+      nameBn: lg.nameBn,
+      code: lg.code,
+      sport: lg.sport,
+      format: lg.sport === "cricket" ? "T20" : "League",
       year: "2026",
-      teams: ["Fortune Barishal", "Comilla Victorians", "Rangpur Riders", "Sylhet Strikers", "Dhaka Dominators"],
+      teams: lg.defaultTeams,
       status: "Active",
       isDefaultSeries: true,
       isSystemLocked: true,
       createdRole: "admin"
-    },
-    {
-      id: "series-ucl-2026",
-      name: "UEFA Champions League 2025/26",
-      sport: "football",
-      format: "League",
-      year: "2026",
-      teams: ["Real Madrid", "Barcelona", "Arsenal", "Manchester City", "Bayern Munich"],
-      status: "Active",
-      isDefaultSeries: true,
-      isSystemLocked: true,
-      createdRole: "admin"
-    }
+    }))
   ];
 
   const getInitialSeedMatches = () => {
@@ -8607,7 +8625,11 @@ Return ONLY valid JSON array with 2 objects matching:
       if (fs.existsSync(ADMIN_DEFAULT_SERIES_FILE)) {
         const raw = await fs.promises.readFile(ADMIN_DEFAULT_SERIES_FILE, "utf-8");
         const list = JSON.parse(raw);
-        if (Array.isArray(list) && list.length > 0) return list;
+        if (Array.isArray(list) && list.length > 0) {
+          const existingIds = new Set(list.map((s: any) => String(s?.id || "")));
+          const missingSeeds = INITIAL_SEED_SERIES.filter((s) => !existingIds.has(s.id));
+          return missingSeeds.length > 0 ? [...list, ...missingSeeds] : list;
+        }
       }
     } catch {}
     try {

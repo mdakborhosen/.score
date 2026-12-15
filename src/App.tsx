@@ -207,6 +207,8 @@ import { FootballMatchArena } from './components/FootballMatchArena';
 import { CricketMatchArena } from './components/CricketMatchArena';
 import { MatchQuickActionMenu } from './components/MatchQuickActionMenu';
 import { AiAssistantModal, AiActionPayload, SuggestedMatchItem } from './components/AiAssistantModal';
+import { PopularLeagueSchedulesPanel } from './components/PopularLeagueSchedulesPanel';
+import { POPULAR_LEAGUES_META, type LeagueFixtureItem, type LeagueScheduleGroup } from './lib/edge/leagueSchedules';
 
 const STORAGE_KEY = 'cricket-score-master-state';
 
@@ -6094,11 +6096,29 @@ export default function App() {
   const didSwipeRef = useRef<boolean>(false);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const shouldIgnoreEventSwipe = useCallback((target: EventTarget | null, boundary: EventTarget | null): boolean => {
+    let el = target as HTMLElement | null;
+    while (el && el !== boundary) {
+      if (el.dataset?.noEventSwipe === 'true') return true;
+      if (el.scrollWidth > el.clientWidth + 2) {
+        const overflowX = window.getComputedStyle(el).overflowX;
+        if (overflowX === 'auto' || overflowX === 'scroll') return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }, []);
+
   const handleTouchStart = useCallback((e: TouchEvent) => {
     didSwipeRef.current = false;
+    if (shouldIgnoreEventSwipe(e.target, e.currentTarget)) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      return;
+    }
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
-  }, []);
+  }, [shouldIgnoreEventSwipe]);
   const handleTouchEnd = useCallback((e: TouchEvent) => {
     if (touchStartXRef.current === null) return;
     const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
@@ -6124,9 +6144,14 @@ export default function App() {
     didSwipeRef.current = false;
     const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
     if (tag === 'input' || tag === 'button' || tag === 'a' || tag === 'select' || tag === 'textarea') return;
+    if (shouldIgnoreEventSwipe(e.target, e.currentTarget)) {
+      mouseStartXRef.current = null;
+      mouseStartYRef.current = null;
+      return;
+    }
     mouseStartXRef.current = e.clientX;
     mouseStartYRef.current = e.clientY;
-  }, []);
+  }, [shouldIgnoreEventSwipe]);
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (mouseStartXRef.current === null) return;
     const diffX = e.clientX - mouseStartXRef.current;
@@ -8497,32 +8522,57 @@ export default function App() {
   }, [schedule]);
 
   const [tournaments, setTournaments] = useState<TournamentFolder[]>(() => {
+    const buildPopularFolders = (): TournamentFolder[] => [
+      {
+        id: 't-1',
+        name: 'এশিয়া কাপ (Asia Cup)',
+        teams: ['বাংলাদেশ', 'ভারত', 'পাকিস্তান', 'শ্রীলঙ্কা', 'আফগানিস্তান'],
+        sport: 'cricket',
+      },
+      ...POPULAR_LEAGUES_META.map((lg) => ({
+        id: `league-${lg.id}`,
+        name: `${lg.nameBn}`,
+        teams: lg.defaultTeams,
+        sport: lg.sport,
+        leagueCode: lg.code,
+        description: lg.descBn,
+      })),
+      {
+        id: 't-3',
+        name: 'দ্বিপাক্ষিক সিরিজ (Bilateral Series)',
+        teams: ['টিম এ', 'টিম বি', 'অস্ট্রেলিয়া', 'ইংল্যান্ড'],
+        sport: 'cricket',
+      }
+    ];
+
     const saved = localStorage.getItem('cricket-tournaments');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const existingIds = new Set(parsed.map((f: any) => String(f?.id || '')));
+          const existingNames = parsed.map((f: any) => String(f?.name || '').toLowerCase());
+          const missing = POPULAR_LEAGUES_META.filter((lg) => {
+            if (existingIds.has(`league-${lg.id}`)) return false;
+            const codeLow = lg.code.toLowerCase();
+            if (lg.id === 'ipl' && existingNames.some((n) => n.includes('ipl') || n.includes('আইপিএল'))) return false;
+            if (existingNames.some((n) => n.includes(codeLow))) return false;
+            return true;
+          }).map((lg) => ({
+            id: `league-${lg.id}`,
+            name: lg.nameBn,
+            teams: lg.defaultTeams,
+            sport: lg.sport,
+            leagueCode: lg.code,
+            description: lg.descBn,
+          }));
+          return missing.length > 0 ? [...parsed, ...missing] : parsed;
+        }
       } catch (e) {
         console.error("Failed to parse tournaments", e);
       }
     }
-    return [
-      {
-        id: 't-1',
-        name: 'এশিয়া কাপ (Asia Cup)',
-        teams: ['বাংলাদেশ', 'ভারত', 'পাকিস্তান', 'শ্রীলঙ্কা', 'আফগানিস্তান']
-      },
-      {
-        id: 't-2',
-        name: 'আইপিএল (IPL)',
-        teams: ['সিএসকে', 'এমআই', 'আরসিবি', 'কেকেআর', 'জিটি']
-      },
-      {
-        id: 't-3',
-        name: 'দ্বিপাক্ষিক সিরিজ (Bilateral Series)',
-        teams: ['টিম এ', 'টিম বি', 'অস্ট্রেলিয়া', 'ইংল্যান্ড']
-      }
-    ];
+    return buildPopularFolders();
   });
 
   const [newTournamentFolderInput, setNewTournamentFolderInput] = useState('');
@@ -8532,6 +8582,79 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('cricket-tournaments', JSON.stringify(tournaments));
   }, [tournaments]);
+
+  // Automatic Popular Cricket (6) & Football (6) League Schedules
+  const [scheduleModalTab, setScheduleModalTab] = useState<'auto' | 'custom'>('auto');
+  const [leagueSchedules, setLeagueSchedules] = useState<LeagueScheduleGroup[]>(() => {
+    try {
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v2');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed?.leagues)) return parsed.leagues;
+      }
+    } catch {}
+    return [];
+  });
+  const [isLeagueSchedulesLoading, setIsLeagueSchedulesLoading] = useState(false);
+  const [leagueSchedulesLastFetchedAt, setLeagueSchedulesLastFetchedAt] = useState<number | null>(() => {
+    try {
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v2');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        return typeof parsed?.fetchedAt === 'number' ? parsed.fetchedAt : null;
+      }
+    } catch {}
+    return null;
+  });
+
+  const refreshLeagueSchedules = useCallback(async (force = false) => {
+    setIsLeagueSchedulesLoading(true);
+    try {
+      const res = await fetch(`/api/leagues/schedules${force ? '?refresh=1' : ''}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.leagues)) {
+        setLeagueSchedules(data.leagues);
+        const fetchedAt = typeof data.fetchedAt === 'number' ? data.fetchedAt : Date.now();
+        setLeagueSchedulesLastFetchedAt(fetchedAt);
+        try {
+          localStorage.setItem('cricket-auto-league-schedules-v2', JSON.stringify({
+            leagues: data.leagues,
+            fetchedAt,
+          }));
+        } catch {}
+
+        // Enrich corresponding popular league folders with live teams
+        setTournaments(prev => prev.map(tf => {
+          const matched = (data.leagues as LeagueScheduleGroup[]).find(
+            lg => tf.id === `league-${lg.id}` || (tf.leagueCode && tf.leagueCode.toLowerCase() === lg.code.toLowerCase())
+          );
+          if (!matched || matched.teams.length === 0) return tf;
+          const mergedTeams = Array.from(new Set([...(tf.teams || []), ...matched.teams]));
+          if (mergedTeams.length === (tf.teams || []).length && tf.sport === matched.sport) return tf;
+          return {
+            ...tf,
+            sport: matched.sport,
+            leagueCode: matched.code,
+            description: matched.descBn,
+            teams: mergedTeams,
+          };
+        }));
+      }
+    } catch {
+      // Retain cached schedules silently
+    } finally {
+      setIsLeagueSchedulesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshLeagueSchedules(false);
+    const interval = window.setInterval(() => {
+      refreshLeagueSchedules(false);
+    }, 15 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [refreshLeagueSchedules]);
 
   // Cloud Auto-Backup (Guards against cache deletion or browser crash - throttled to 60s)
   useEffect(() => {
@@ -8832,6 +8955,183 @@ export default function App() {
   const activeAutoInputEvent = useMemo(() => {
     return schedule.find(e => getScheduleTimeStatus(e).isReady);
   }, [schedule, getScheduleTimeStatus]);
+
+  const savedScheduleKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of schedule) {
+      set.add(`${(s.team1 || '').trim().toLowerCase()}|${(s.team2 || '').trim().toLowerCase()}|${s.date}`);
+    }
+    return set;
+  }, [schedule]);
+
+  const autoLeagueActiveCount = useMemo(() => {
+    return leagueSchedules.reduce((acc, lg) => acc + (lg.liveCount || 0) + (lg.upcomingCount || 0), 0);
+  }, [leagueSchedules]);
+
+  const saveLeagueFixtureToSchedule = useCallback((fixture: LeagueFixtureItem) => {
+    const d = new Date(fixture.startTimeIso);
+    const localDate = !isNaN(d.getTime())
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : fixture.date;
+    const localTime = !isNaN(d.getTime())
+      ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      : fixture.time;
+
+    const newEv: ScheduleEvent = {
+      id: `auto-sched-${fixture.id}`,
+      date: localDate,
+      time: localTime,
+      group: fixture.leagueCode,
+      team1: fixture.team1,
+      team2: fixture.team2,
+      venue: fixture.venue || '',
+      tournamentId: `league-${fixture.leagueId}`,
+    };
+
+    setSchedule(prev => {
+      const exists = prev.some(
+        e =>
+          e.id === newEv.id ||
+          ((e.team1 || '').toLowerCase() === newEv.team1.toLowerCase() &&
+            (e.team2 || '').toLowerCase() === newEv.team2.toLowerCase() &&
+            e.date === newEv.date)
+      );
+      if (exists) return prev;
+      return [...prev, newEv];
+    });
+    toast.success(
+      lang === 'bn'
+        ? `📅 "${fixture.team1} vs ${fixture.team2}" কাস্টম সিডিউলে সংরক্ষণ করা হয়েছে`
+        : `📅 Saved "${fixture.team1} vs ${fixture.team2}" to custom schedule`
+    );
+  }, [lang]);
+
+  const loadLeagueFixtureToMatch = useCallback((fixture: LeagueFixtureItem) => {
+    const existing = matchesRef.current.find(
+      m =>
+        m.sport === fixture.sport &&
+        m.team1.toLowerCase() === fixture.team1.toLowerCase() &&
+        m.team2.toLowerCase() === fixture.team2.toLowerCase()
+    );
+
+    if (existing) {
+      currentMatchIdRef.current = existing.id;
+      matchRef.current = existing;
+      setCurrentMatchId(existing.id);
+      if (fixture.liveSyncUrl && existing.liveMatchUrl !== fixture.liveSyncUrl) {
+        setMatches(prev => prev.map(m => m.id === existing.id ? { ...m, liveMatchUrl: fixture.liveSyncUrl, liveSyncEnabled: true } : m));
+      }
+      if (fixture.liveSyncUrl) {
+        fetchLiveMatchData(fixture.liveSyncUrl, true, {
+          id: existing.id,
+          team1: existing.team1,
+          team2: existing.team2,
+          sport: fixture.sport,
+        });
+      }
+      setIsShowingSchedule(false);
+      goHome();
+      toast.success(
+        lang === 'bn'
+          ? `✅ "${fixture.team1} vs ${fixture.team2}" ম্যাচে নেওয়া হয়েছে`
+          : `✅ Switched to "${fixture.team1} vs ${fixture.team2}"`
+      );
+      return;
+    }
+
+    const startDt = new Date(fixture.startTimeIso);
+    const formattedStart = !isNaN(startDt.getTime())
+      ? startDt.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', { day: '2-digit', month: 'short' }) +
+        ', ' +
+        startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })
+      : `${fixture.date} ${fixture.time}`;
+
+    if (fixture.sport === 'football') {
+      const isUpc = fixture.status === 'upcoming';
+      const isFin = fixture.status === 'finished';
+      const newFbMatch: MatchState = {
+        id: `fb-league-${fixture.id}-${Date.now().toString().slice(-4)}`,
+        name: `${fixture.leagueCode}: ${fixture.team1} vs ${fixture.team2}`,
+        sport: 'football',
+        createdAt: Date.now(),
+        matchDate: fixture.date,
+        matchStartTime: formattedStart,
+        matchStartTimeIso: fixture.startTimeIso,
+        seriesId: `series-${fixture.leagueId}`,
+        seriesName: lang === 'bn' ? fixture.leagueNameBn : fixture.leagueNameEn,
+        team1: fixture.team1,
+        team2: fixture.team2,
+        teams: [fixture.team1, fixture.team2],
+        battingTeam: fixture.team1,
+        bowlingTeam: fixture.team2,
+        score: 0,
+        wickets: 0,
+        balls: 0,
+        maxOvers: 0,
+        isUpcoming: isUpc,
+        isFinished: isFin,
+        sectionOverride: isUpc ? 'upcoming' : isFin ? 'finished' : 'live',
+        footballScore1: fixture.score1 !== undefined ? (parseInt(fixture.score1, 10) || 0) : 0,
+        footballScore2: fixture.score2 !== undefined ? (parseInt(fixture.score2, 10) || 0) : 0,
+        footballMinute: isUpc ? 'Upcoming' : isFin ? 'FT' : (fixture.statusText || 'Live'),
+        footballPeriod: isUpc ? 'Not started' : isFin ? 'FT' : '1H',
+        footballGoals: [],
+        footballCards: [],
+        footballStats: {
+          possession: [50, 50],
+          shots: [0, 0],
+          shotsOnTarget: [0, 0],
+          corners: [0, 0],
+          fouls: [0, 0],
+          yellowCards: [0, 0],
+          redCards: [0, 0],
+          offsides: [0, 0]
+        },
+        footballVenue: fixture.venue || 'Official Stadium',
+        liveMatchUrl: fixture.liveSyncUrl || '',
+        liveSyncEnabled: Boolean(fixture.liveSyncUrl && !isUpc),
+        liveStatusText: fixture.statusText || (isUpc ? `Starts at ${formattedStart}` : undefined),
+        history: []
+      };
+      setMatches(prev => {
+        const nextList = [...prev, newFbMatch];
+        matchesRef.current = nextList;
+        return nextList;
+      });
+      currentMatchIdRef.current = newFbMatch.id;
+      matchRef.current = newFbMatch;
+      setCurrentMatchId(newFbMatch.id);
+      if (fixture.liveSyncUrl && !isUpc) {
+        fetchLiveMatchData(fixture.liveSyncUrl, true, {
+          id: newFbMatch.id,
+          team1: fixture.team1,
+          team2: fixture.team2,
+          sport: 'football',
+        });
+      }
+      toast.success(
+        lang === 'bn'
+          ? `⚽ ${fixture.leagueCode}: ${fixture.team1} vs ${fixture.team2} যুক্ত হয়েছে!`
+          : `⚽ Added ${fixture.leagueCode}: ${fixture.team1} vs ${fixture.team2}`
+      );
+    } else {
+      const isUpc = fixture.status === 'upcoming';
+      addNewMatch('20', 20, {
+        name: `${fixture.leagueCode}: ${fixture.team1} vs ${fixture.team2}`,
+        team1: fixture.team1,
+        team2: fixture.team2,
+        liveMatchUrl: fixture.liveSyncUrl,
+        liveSyncEnabled: Boolean(fixture.liveSyncUrl && !isUpc),
+        isUpcoming: isUpc,
+        matchStartTime: formattedStart,
+        matchStartTimeIso: fixture.startTimeIso,
+        statusText: fixture.statusText,
+      });
+    }
+
+    setIsShowingSchedule(false);
+    goHome();
+  }, [fetchLiveMatchData, goHome, lang]);
 
   const [isDisplaySettingsOpen, setIsDisplaySettingsOpen] = createSubPageStateTuple('settings');
   const [displayConfigs, setDisplayConfigs] = useState(() => {
@@ -13282,6 +13582,26 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setIsShowingSchedule(true)}
+              className={cn(
+                "px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 shrink-0 cursor-pointer",
+                isShowingSchedule
+                  ? "bg-amber-600 text-white border-amber-500"
+                  : "bg-slate-800/80 text-amber-300 border-slate-700/70 hover:border-amber-500/50"
+              )}
+              title={lang === 'bn' ? 'জনপ্রিয় ক্রিকেট ও ফুটবল লিগের অটো সিডিউল' : 'Automatic Cricket & Football League Schedules'}
+            >
+              <Calendar size={11} />
+              <span>{lang === 'bn' ? 'সিডিউল' : 'Schedule'}</span>
+              {autoLeagueActiveCount > 0 && (
+                <span className="px-1 rounded bg-amber-500/25 text-amber-200 font-mono text-[9px] font-black">
+                  {autoLeagueActiveCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsLiveMatchModalOpen(true)}
               className={cn(
                 "px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer",
@@ -13540,10 +13860,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => { setIsShowingSchedule(prev => !prev); setIsUnifiedMenuOpen(false); }}
-                className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center justify-between gap-1.5 cursor-pointer"
               >
-                <Calendar size={13} className="text-amber-400 shrink-0" />
-                <span className="truncate">{lang === 'bn' ? 'সময়সূচি' : 'Schedule'}</span>
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Calendar size={13} className="text-amber-400 shrink-0" />
+                  <span className="truncate">{lang === 'bn' ? 'অটো সিডিউল' : 'Schedule'}</span>
+                </span>
+                {autoLeagueActiveCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono text-[9px] font-black shrink-0">
+                    {autoLeagueActiveCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -14854,6 +15181,10 @@ export default function App() {
               <div 
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
+                onTouchCancel={() => {
+                  touchStartXRef.current = null;
+                  touchStartYRef.current = null;
+                }}
                 onMouseDown={handleMouseDown}
                 onMouseUp={handleMouseUp}
                 className="bg-[#0b101b] text-white px-3 py-2 rounded-b-2xl border-b border-slate-800 shadow-2xl flex flex-col gap-1.5 overflow-hidden relative select-none"
@@ -21575,24 +21906,28 @@ export default function App() {
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className="bg-white dark:bg-slate-900 w-full max-w-xl rounded-[32px] overflow-hidden shadow-2xl border-2 border-indigo-500/20 max-h-[90vh] flex flex-col"
+              className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-[32px] overflow-hidden shadow-2xl border-2 border-indigo-500/20 max-h-[90vh] flex flex-col"
               onClick={e => e.stopPropagation()}
             >
-              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+              <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-indigo-100 dark:bg-indigo-900/30 rounded-xl text-indigo-600">
                     <Calendar size={20} />
                   </div>
                   <div>
-                    <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{t.matchSchedule}</h3>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{schedule.length} {lang === 'bn' ? 'ম্যাচ তালিকাভুক্ত' : 'Matches Scheduled'}</p>
+                    <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{t.matchSchedule}</h3>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      {lang === 'bn'
+                        ? `১২টি অটো লিগ সিডিউল • ${schedule.length} কাস্টম`
+                        : `12 Auto Leagues • ${schedule.length} Custom`}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button 
                     variant="outline" 
                     size="sm" 
-                    className="h-8 text-xs font-bold gap-1.5 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/30 hover:bg-blue-100"
+                    className="h-8 text-xs font-bold gap-1.5 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/30 hover:bg-blue-100 hidden sm:flex"
                     onClick={() => setIsGoogleDriveModalOpen(true)}
                   >
                     <Cloud size={14} />
@@ -21601,7 +21936,7 @@ export default function App() {
                   <Button 
                     variant="outline" 
                     size="sm" 
-                    className="h-8 text-xs font-bold gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-900/30 hover:bg-indigo-100"
+                    className="h-8 text-xs font-bold gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-900/30 hover:bg-indigo-100 hidden sm:flex"
                     onClick={() => setIsGoogleCalendarModalOpen(true)}
                   >
                     <Calendar size={14} />
@@ -21613,7 +21948,50 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 custom-scrollbar space-y-6">
+              {/* Mode Switch Tabs: Automatic 12 Popular Leagues vs Custom Schedule */}
+              <div className="px-5 sm:px-6 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setScheduleModalTab('auto')}
+                  className={cn(
+                    'flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 border',
+                    scheduleModalTab === 'auto'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                  )}
+                >
+                  <Sparkles size={13} />
+                  <span>{lang === 'bn' ? 'অটো লিগ সিডিউল (১২টি লিগ)' : 'Auto League Schedules (12)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleModalTab('custom')}
+                  className={cn(
+                    'flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 border',
+                    scheduleModalTab === 'custom'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                  )}
+                >
+                  <Folder size={13} />
+                  <span>{lang === 'bn' ? `কাস্টম ও ফোল্ডার (${schedule.length})` : `Custom & Folders (${schedule.length})`}</span>
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 sm:p-6 custom-scrollbar space-y-6">
+                {scheduleModalTab === 'auto' ? (
+                  <PopularLeagueSchedulesPanel
+                    lang={lang}
+                    leagues={leagueSchedules}
+                    isLoading={isLeagueSchedulesLoading}
+                    lastFetchedAt={leagueSchedulesLastFetchedAt}
+                    onRefresh={() => refreshLeagueSchedules(true)}
+                    onLoadFixtureToMatch={loadLeagueFixtureToMatch}
+                    onSaveFixtureToSchedule={saveLeagueFixtureToSchedule}
+                    savedScheduleKeys={savedScheduleKeys}
+                  />
+                ) : (
+                <>
                 {(editingEventId || Object.keys(tempEvent).length > 0) ? (() => {
                   const currentTourn = tournaments.find(t => t.id === tempEvent.tournamentId || t.name === tempEvent.group);
                   const folderTeams = currentTourn ? currentTourn.teams : [];
@@ -22141,6 +22519,8 @@ export default function App() {
                     );
                   })()}
                 </div>
+                </>
+                )}
               </div>
             </motion.div>
           </motion.div>

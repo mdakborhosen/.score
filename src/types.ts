@@ -65,6 +65,9 @@ export type TournamentFolder = {
   id: string;
   name: string;
   teams: string[];
+  sport?: 'cricket' | 'football';
+  leagueCode?: string;
+  description?: string;
 };
 
 export type ScheduleEvent = {

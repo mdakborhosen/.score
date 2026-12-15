@@ -249,11 +249,13 @@ export const TournamentPointsModal: React.FC<TournamentPointsModalProps> = ({
               className="h-9 px-2.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200 font-medium"
             >
               <option value="all">{lang === 'bn' ? 'সকল ম্যাচ (All)' : 'All Matches'}</option>
-              {tournaments.map((tf) => (
-                <option key={tf.id} value={tf.id}>
-                  {tf.name}
-                </option>
-              ))}
+              {tournaments
+                .filter((tf) => tf.sport !== 'football')
+                .map((tf) => (
+                  <option key={tf.id} value={tf.id}>
+                    {tf.name}
+                  </option>
+                ))}
             </select>
             <button
               type="button"

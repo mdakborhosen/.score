@@ -35,6 +35,7 @@ export interface LeagueScheduleMeta {
   cricbuzzSlugPattern?: RegExp;
   espnLeagueSlug?: string;
   espnCricketId?: string;
+  flashscoreUrl?: string;
   fallbackSeries?: { id: string; slug: string; seasonLabel: string };
 }
 
@@ -191,6 +192,186 @@ export const POPULAR_LEAGUES_META: LeagueScheduleMeta[] = [
     espnCricketId: '8623',
     fallbackSeries: { id: '12123', slug: 'caribbean-premier-league-2026', seasonLabel: 'CPL 2026' },
   },
+  {
+    id: 'ilt20',
+    code: 'ILT20',
+    sport: 'cricket',
+    nameBn: 'ইন্টারন্যাশনাল লিগ টি-টোয়েন্টি (আইএলটি২০)',
+    nameEn: 'International League T20 (ILT20)',
+    descBn: 'সংযুক্ত আরব আমিরাতের ৬ দলের ফ্র্যাঞ্চাইজি টি-টোয়েন্টি লিগ',
+    descEn: "UAE's 6-Team Franchise T20 League",
+    defaultTeams: [
+      'Dubai Capitals',
+      'MI Emirates',
+      'Gulf Giants',
+      'Abu Dhabi Knight Riders',
+      'Desert Vipers',
+      'Sharjah Warriorz',
+    ],
+    cricbuzzSlugPattern: /^(?:international-league-t20|ilt20)-\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '12037', slug: 'international-league-t20-2026', seasonLabel: 'ILT20 2026' },
+  },
+  {
+    id: 'thehundred',
+    code: 'The Hundred',
+    sport: 'cricket',
+    nameBn: 'দ্য হান্ড্রেড',
+    nameEn: 'The Hundred',
+    descBn: 'ইংল্যান্ডের ১০০ বলের জনপ্রিয় ফ্র্যাঞ্চাইজি প্রতিযোগিতা',
+    descEn: "England's 100-Ball Franchise Competition",
+    defaultTeams: [
+      'Oval Invincibles',
+      'Birmingham Phoenix',
+      'London Spirit',
+      'Manchester Originals',
+      'Northern Superchargers',
+      'Southern Brave',
+      'Trent Rockets',
+      'Welsh Fire',
+    ],
+    cricbuzzSlugPattern: /^the-hundred-mens-competition-\d{4}$/i,
+    fallbackSeries: { id: '11493', slug: 'the-hundred-mens-competition-2026', seasonLabel: 'The Hundred 2026' },
+  },
+  {
+    id: 'lpl',
+    code: 'LPL',
+    sport: 'cricket',
+    nameBn: 'লঙ্কা প্রিমিয়ার লিগ (এলপিএল)',
+    nameEn: 'Lanka Premier League (LPL)',
+    descBn: 'শ্রীলঙ্কার প্রধান টি-টোয়েন্টি ফ্র্যাঞ্চাইজি আসর',
+    descEn: "Sri Lanka's Premier T20 Franchise League",
+    defaultTeams: [
+      'Jaffna Kings',
+      'Galle Marvels',
+      'Colombo Strikers',
+      'Kandy Falcons',
+      'Dambulla Sixers',
+    ],
+    cricbuzzSlugPattern: /^lanka-premier-league-\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '12316', slug: 'lanka-premier-league-2026', seasonLabel: 'LPL 2026' },
+  },
+  {
+    id: 'mlc',
+    code: 'MLC',
+    sport: 'cricket',
+    nameBn: 'মেজর লিগ ক্রিকেট (এমএলসি)',
+    nameEn: 'Major League Cricket (MLC)',
+    descBn: 'যুক্তরাষ্ট্রের পেশাদার টি-টোয়েন্টি ফ্র্যাঞ্চাইজি লিগ',
+    descEn: "USA's Professional T20 Franchise League",
+    defaultTeams: [
+      'Washington Freedom',
+      'San Francisco Unicorns',
+      'Texas Super Kings',
+      'MI New York',
+      'Los Angeles Knight Riders',
+      'Seattle Orcas',
+    ],
+    cricbuzzSlugPattern: /^major-league-cricket-\d{4}$/i,
+    fallbackSeries: { id: '11793', slug: 'major-league-cricket-2026', seasonLabel: 'MLC 2026' },
+  },
+  {
+    id: 'npl',
+    code: 'NPL',
+    sport: 'cricket',
+    nameBn: 'নেপাল প্রিমিয়ার লিগ (এনপিএল)',
+    nameEn: 'Nepal Premier League (NPL)',
+    descBn: 'নেপালের ৮ দলের টি-টোয়েন্টি ফ্র্যাঞ্চাইজি লিগ',
+    descEn: "Nepal's 8-Team T20 Franchise League",
+    defaultTeams: [
+      'Janakpur Bolts',
+      'Sudurpaschim Royals',
+      'Karnali Yaks',
+      'Chitwan Rhinos',
+      'Kathmandu Gurkhas',
+      'Biratnagar Kings',
+      'Pokhara Avengers',
+      'Lumbini Lions',
+    ],
+    cricbuzzSlugPattern: /^nepal-premier-league-\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '13430', slug: 'nepal-premier-league-2026', seasonLabel: 'NPL 2026' },
+  },
+  {
+    id: 'supersmash',
+    code: 'Super Smash',
+    sport: 'cricket',
+    nameBn: 'সুপার স্ম্যাশ',
+    nameEn: 'Super Smash',
+    descBn: 'নিউজিল্যান্ডের ঘরোয়া টি-টোয়েন্টি প্রতিযোগিতা',
+    descEn: "New Zealand's Domestic T20 Competition",
+    defaultTeams: [
+      'Auckland Aces',
+      'Canterbury Kings',
+      'Central Stags',
+      'Northern Brave',
+      'Otago Volts',
+      'Wellington Firebirds',
+    ],
+    cricbuzzSlugPattern: /^super-smash-\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '10763', slug: 'super-smash-2025-26', seasonLabel: 'Super Smash 2025/26' },
+  },
+  {
+    id: 't20blast',
+    code: 'T20 Blast',
+    sport: 'cricket',
+    nameBn: 'টি-টোয়েন্টি ব্লাস্ট',
+    nameEn: 'T20 Blast',
+    descBn: 'ইংল্যান্ডের কাউন্টি দলগুলোর নিয়ে আয়োজিত টি-টোয়েন্টি আসর',
+    descEn: "England's County T20 Tournament",
+    defaultTeams: [
+      'Surrey',
+      'Somerset',
+      'Lancashire',
+      'Yorkshire',
+      'Birmingham Bears',
+      'Hampshire',
+      'Sussex',
+      'Essex',
+      'Nottinghamshire',
+      'Kent',
+    ],
+    cricbuzzSlugPattern: /^t20-blast-\d{4}$/i,
+    fallbackSeries: { id: '11284', slug: 't20-blast-2026', seasonLabel: 'T20 Blast 2026' },
+  },
+  {
+    id: 'gt20canada',
+    code: 'GT20 Canada',
+    sport: 'cricket',
+    nameBn: 'গ্লোবাল টি-টোয়েন্টি কানাডা',
+    nameEn: 'Global T20 Canada',
+    descBn: 'কানাডার ফ্র্যাঞ্চাইজি টি-টোয়েন্টি লিগ',
+    descEn: "Canada's Franchise T20 League",
+    defaultTeams: [
+      'Toronto Nationals',
+      'Montreal Tigers',
+      'Brampton Wolves',
+      'Vancouver Knights',
+      'Surrey Jaguars',
+      'Bangla Tigers Mississauga',
+    ],
+    cricbuzzSlugPattern: /^global-t20-canada-\d{4}$/i,
+    fallbackSeries: { id: '8518', slug: 'global-t20-canada-2024', seasonLabel: 'GT20 Canada 2024' },
+  },
+  {
+    id: 't10',
+    code: 'T10 League',
+    sport: 'cricket',
+    nameBn: 'টি১০ লিগ',
+    nameEn: 'Abu Dhabi T10 League',
+    descBn: 'সংযুক্ত আরব আমিরাতে আয়োজিত ১০ ওভারের দ্রুতগতির ফ্র্যাঞ্চাইজি লিগ',
+    descEn: "UAE's 10-Over Fast-Paced Franchise League",
+    defaultTeams: [
+      'Morrisville Samp Army',
+      'Deccan Gladiators',
+      'Delhi Bulls',
+      'Bangla Tigers',
+      'New York Strikers',
+      'Team Abu Dhabi',
+      'Northern Warriors',
+      'Chennai Brave Jaguars',
+    ],
+    cricbuzzSlugPattern: /^(?:abu-dhabi-t10|t10-league)-\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '13307', slug: 'abu-dhabi-t10-2026', seasonLabel: 'Abu Dhabi T10 2026' },
+  },
 
   // 6 Popular Football Leagues & Tournaments
   {
@@ -308,6 +489,200 @@ export const POPULAR_LEAGUES_META: LeagueScheduleMeta[] = [
       'Lens',
     ],
     espnLeagueSlug: 'fra.1',
+  },
+  {
+    id: 'bd_pl',
+    code: 'BFL',
+    sport: 'football',
+    nameBn: 'বাংলাদেশ ফুটবল প্রিমিয়ার লিগ',
+    nameEn: 'Bangladesh Football Premier League',
+    descBn: 'বাংলাদেশের শীর্ষ পেশাদার ফুটবল লিগ',
+    descEn: "Bangladesh's Top Professional Football League",
+    defaultTeams: [
+      'Bashundhara Kings',
+      'Abahani Limited Dhaka',
+      'Mohammedan SC Dhaka',
+      'Fortis FC',
+      'Bangladesh Police FC',
+      'Rahmatgonj MFS',
+      'Brothers Union',
+      'Fakirerpool YMC',
+      'Chattogram Abahani',
+      'PWD Sports Club',
+    ],
+    flashscoreUrl: 'https://www.flashscore.com/football/bangladesh/bfl/fixtures/',
+  },
+  {
+    id: 'brasileirao',
+    code: 'Brasileirão',
+    sport: 'football',
+    nameBn: 'ব্রাজিলিয়ান সিরি এ (ক্যাম্পিওনাতো ব্রাজিলেইরো সিরি এ)',
+    nameEn: 'Campeonato Brasileiro Série A',
+    descBn: 'ব্রাজিলের শীর্ষ ক্লাব ফুটবল লিগ',
+    descEn: "Brazil's Top Club Football League",
+    defaultTeams: [
+      'Flamengo',
+      'Palmeiras',
+      'Botafogo',
+      'Atlético-MG',
+      'São Paulo',
+      'Internacional',
+      'Grêmio',
+      'Corinthians',
+    ],
+    espnLeagueSlug: 'bra.1',
+  },
+  {
+    id: 'arg_primera',
+    code: 'Liga Prof.',
+    sport: 'football',
+    nameBn: 'লিগা প্রোফেসিওনাল (আর্জেন্টিনা)',
+    nameEn: 'Liga Profesional de Fútbol (Argentina)',
+    descBn: 'আর্জেন্টিনার শীর্ষ স্তরের ফুটবল লিগ',
+    descEn: "Argentina's Top-Tier Football League",
+    defaultTeams: [
+      'River Plate',
+      'Boca Juniors',
+      'Racing Club',
+      'Independiente',
+      'San Lorenzo',
+      'Vélez Sarsfield',
+      'Estudiantes',
+      'Talleres',
+    ],
+    espnLeagueSlug: 'arg.1',
+  },
+  {
+    id: 'liga_portugal',
+    code: 'Liga Portugal',
+    sport: 'football',
+    nameBn: 'লিগা পর্তুগাল (প্রিমেইরা লিগা)',
+    nameEn: 'Liga Portugal (Primeira Liga)',
+    descBn: 'পর্তুগালের শীর্ষ ফুটবল লিগ',
+    descEn: "Portugal's Top-Flight Football League",
+    defaultTeams: [
+      'Sporting CP',
+      'Benfica',
+      'FC Porto',
+      'Braga',
+      'Vitória Guimarães',
+      'Famalicão',
+    ],
+    espnLeagueSlug: 'por.1',
+  },
+  {
+    id: 'eredivisie',
+    code: 'Eredivisie',
+    sport: 'football',
+    nameBn: 'এরেডিভিজি',
+    nameEn: 'Eredivisie',
+    descBn: 'নেদারল্যান্ডসের শীর্ষ ফুটবল লিগ',
+    descEn: "Netherlands' Top-Flight Football League",
+    defaultTeams: [
+      'PSV Eindhoven',
+      'Ajax',
+      'Feyenoord',
+      'AZ Alkmaar',
+      'FC Twente',
+      'FC Utrecht',
+    ],
+    espnLeagueSlug: 'ned.1',
+  },
+  {
+    id: 'belgian_pro',
+    code: 'Pro League',
+    sport: 'football',
+    nameBn: 'বেলজিয়ান প্রো লিগ',
+    nameEn: 'Belgian Pro League',
+    descBn: 'বেলজিয়ামের শীর্ষ ক্লাব প্রতিযোগিতা',
+    descEn: "Belgium's Top Club Football Competition",
+    defaultTeams: [
+      'Club Brugge',
+      'Anderlecht',
+      'Union Saint-Gilloise',
+      'Genk',
+      'Antwerp',
+      'Gent',
+    ],
+    espnLeagueSlug: 'bel.1',
+  },
+  {
+    id: 'efl_champ',
+    code: 'Championship',
+    sport: 'football',
+    nameBn: 'ইএফএল চ্যাম্পিয়নশিপ',
+    nameEn: 'EFL Championship',
+    descBn: 'ইংল্যান্ডের দ্বিতীয় স্তরের প্রতিদ্বন্দ্বিতাপূর্ণ ফুটবল লিগ',
+    descEn: "England's Second-Tier Football League",
+    defaultTeams: [
+      'Leeds United',
+      'Burnley',
+      'Sheffield United',
+      'Sunderland',
+      'Middlesbrough',
+      'West Bromwich Albion',
+      'Norwich City',
+      'Coventry City',
+    ],
+    espnLeagueSlug: 'eng.2',
+  },
+  {
+    id: 'liga_mx',
+    code: 'Liga MX',
+    sport: 'football',
+    nameBn: 'লিগা এমএক্স',
+    nameEn: 'Liga MX',
+    descBn: 'মেক্সিকোর শীর্ষ ফুটবল লিগ',
+    descEn: "Mexico's Top-Flight Football League",
+    defaultTeams: [
+      'Club América',
+      'Cruz Azul',
+      'Monterrey',
+      'Tigres UANL',
+      'Guadalajara',
+      'Pumas UNAM',
+      'Toluca',
+      'Pachuca',
+    ],
+    espnLeagueSlug: 'mex.1',
+  },
+  {
+    id: 'saudi_pro',
+    code: 'Saudi Pro',
+    sport: 'football',
+    nameBn: 'সৌদি প্রো লিগ',
+    nameEn: 'Saudi Pro League',
+    descBn: 'সৌদি আরবের শীর্ষ লিগ, যেখানে বিশ্বের বহু তারকা ফুটবলার খেলেন',
+    descEn: "Saudi Arabia's Top-Flight Star Football League",
+    defaultTeams: [
+      'Al Hilal',
+      'Al Nassr',
+      'Al Ittihad',
+      'Al Ahli',
+      'Al Qadsiah',
+      'Al Shabab',
+    ],
+    espnLeagueSlug: 'ksa.1',
+  },
+  {
+    id: 'jleague',
+    code: 'J1 League',
+    sport: 'football',
+    nameBn: 'জে লিগ',
+    nameEn: 'J1 League (Japan)',
+    descBn: 'জাপানের শীর্ষ পেশাদার ফুটবল লিগ',
+    descEn: "Japan's Top Professional Football League",
+    defaultTeams: [
+      'Vissel Kobe',
+      'Sanfrecce Hiroshima',
+      'Machida Zelvia',
+      'Yokohama F. Marinos',
+      'Kawasaki Frontale',
+      'Urawa Red Diamonds',
+      'Gamba Osaka',
+      'Kashima Antlers',
+    ],
+    espnLeagueSlug: 'jpn.1',
   },
 ];
 
@@ -578,9 +953,10 @@ function extractYearFromSlug(slug: string): number {
 
 async function discoverLatestCricketSeriesByLeague(): Promise<Map<string, { id: string; slug: string; isUpcomingList: boolean }>> {
   const year = new Date().getUTCFullYear();
-  const [leagueUpcomingHtml, t20SeriesHtml, archCurHtml, archNextHtml, archPrevHtml] = await Promise.all([
+  const [leagueUpcomingHtml, t20SeriesHtml, domesticSeriesHtml, archCurHtml, archNextHtml, archPrevHtml] = await Promise.all([
     fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/upcoming-series/league', 5500),
     fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/series/t20', 5500),
+    fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/upcoming-series/domestic', 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year}`, 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year + 1}`, 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year - 1}`, 5500),
@@ -589,6 +965,7 @@ async function discoverLatestCricketSeriesByLeague(): Promise<Map<string, { id: 
   const activeCandidates = [
     ...extractSeriesLinksFromHtml(leagueUpcomingHtml),
     ...extractSeriesLinksFromHtml(t20SeriesHtml),
+    ...extractSeriesLinksFromHtml(domesticSeriesHtml),
   ];
   const archiveCandidates = [
     ...extractSeriesLinksFromHtml(archNextHtml),
@@ -776,7 +1153,99 @@ function getUpcomingTueWedDates(startIso: string, maxDaysCount = 18): string[] {
   return results;
 }
 
+function parseFlashscoreLeagueFixtures(html: string, meta: LeagueScheduleMeta): LeagueFixtureItem[] {
+  if (!html) return [];
+  const chunks = html.split('~AA÷').slice(1);
+  const items: LeagueFixtureItem[] = [];
+
+  for (const chunk of chunks) {
+    const endIdx = chunk.indexOf('~');
+    const rec = endIdx !== -1 ? chunk.slice(0, endIdx) : chunk;
+    const parts = rec.split('¬');
+    const matchId = (parts[0] || '').trim();
+    if (!matchId) continue;
+
+    const fields: Record<string, string> = {};
+    for (let i = 1; i < parts.length; i++) {
+      const sep = parts[i].indexOf('÷');
+      if (sep !== -1) {
+        fields[parts[i].slice(0, sep)] = parts[i].slice(sep + 1);
+      }
+    }
+
+    const t1 = String(fields.AE || fields.FH || '').trim();
+    const t2 = String(fields.AF || fields.FK || '').trim();
+    const startSec = Number(fields.AD);
+    if (!t1 || !t2 || !Number.isFinite(startSec) || startSec <= 0) continue;
+
+    const { date, time, iso } = toIsoParts(startSec * 1000);
+    const ab = String(fields.AB || '1');
+    let status: 'live' | 'upcoming' | 'finished' = 'upcoming';
+    if (ab === '2') status = 'live';
+    else if (ab === '3') status = 'finished';
+
+    const oa = String(fields.OA || '').trim();
+    const ob = String(fields.OB || '').trim();
+    const logo1 = oa ? `https://static.flashscore.com/res/image/data/${oa}` : undefined;
+    const logo2 = ob ? `https://static.flashscore.com/res/image/data/${ob}` : undefined;
+
+    items.push({
+      id: `${meta.id}-fs-${matchId}`,
+      leagueId: meta.id,
+      leagueCode: meta.code,
+      leagueNameBn: meta.nameBn,
+      leagueNameEn: meta.nameEn,
+      sport: 'football',
+      team1: t1,
+      team2: t2,
+      team1Short: String(fields.WM || '').trim() || undefined,
+      team2Short: String(fields.WN || '').trim() || undefined,
+      team1Logo: logo1,
+      team2Logo: logo2,
+      date,
+      time,
+      startTimeIso: iso,
+      matchDesc: String(fields.ER || '').trim() || undefined,
+      status,
+      statusText: status === 'live' ? 'LIVE' : status === 'finished' ? 'FT' : undefined,
+      score1: status !== 'upcoming' && fields.AG !== undefined ? String(fields.AG) : undefined,
+      score2: status !== 'upcoming' && fields.AH !== undefined ? String(fields.AH) : undefined,
+      liveSyncUrl: `https://www.flashscore.com/match/${matchId}/#/match-summary`,
+    });
+  }
+
+  return items;
+}
+
 async function fetchFootballLeagueSchedule(meta: LeagueScheduleMeta): Promise<LeagueScheduleGroup> {
+  if (meta.flashscoreUrl) {
+    const html = await fetchTextSafe(meta.flashscoreUrl, 6500);
+    const fixtures = parseFlashscoreLeagueFixtures(html, meta);
+    const sorted = sortAndTrimLeagueFixtures(fixtures, 'football');
+    const teamSet = new Set<string>(meta.defaultTeams);
+    for (const f of sorted) {
+      if (f.team1) teamSet.add(f.team1);
+      if (f.team2) teamSet.add(f.team2);
+    }
+
+    return {
+      id: meta.id,
+      code: meta.code,
+      sport: 'football',
+      nameBn: meta.nameBn,
+      nameEn: meta.nameEn,
+      descBn: meta.descBn,
+      descEn: meta.descEn,
+      seasonLabel: `${meta.code} 2026-27`,
+      teams: Array.from(teamSet),
+      fixtures: sorted,
+      liveCount: sorted.filter((f) => f.status === 'live').length,
+      upcomingCount: sorted.filter((f) => f.status === 'upcoming').length,
+      finishedCount: sorted.filter((f) => f.status === 'finished').length,
+      lastUpdated: Date.now(),
+    };
+  }
+
   const slug = meta.espnLeagueSlug || 'eng.1';
   const baseData = await fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard`, 6000);
 
@@ -794,7 +1263,7 @@ async function fetchFootballLeagueSchedule(meta: LeagueScheduleMeta): Promise<Le
       const upcomingDates = (cal as string[])
         .map((d) => String(d).slice(0, 10))
         .filter((d) => d >= todayStr)
-        .slice(0, 5);
+        .slice(0, 4);
       for (const d of upcomingDates) {
         dateStringsToFetch.push(d.replace(/-/g, ''));
       }

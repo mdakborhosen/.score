@@ -8521,7 +8521,40 @@ export default function App() {
     } catch {}
   }, [schedule]);
 
+  const STORAGE_KEY_REMOVED_LEAGUES = 'cricket-removed-popular-leagues-v1';
+  const [removedLeagueIds, setRemovedLeagueIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_REMOVED_LEAGUES);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map((x) => String(x));
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_REMOVED_LEAGUES, JSON.stringify(removedLeagueIds));
+    } catch {}
+  }, [removedLeagueIds]);
+
+  const removedLeagueIdsSet = useMemo(() => new Set(removedLeagueIds), [removedLeagueIds]);
+
   const [tournaments, setTournaments] = useState<TournamentFolder[]>(() => {
+    let initialRemoved = new Set<string>();
+    try {
+      const rawRemoved = localStorage.getItem(STORAGE_KEY_REMOVED_LEAGUES);
+      if (rawRemoved) {
+        const parsedRemoved = JSON.parse(rawRemoved);
+        if (Array.isArray(parsedRemoved)) {
+          initialRemoved = new Set(parsedRemoved.map((x) => String(x)));
+        }
+      }
+    } catch {}
+
+    const activeMetaList = POPULAR_LEAGUES_META.filter((lg) => !initialRemoved.has(lg.id));
+
     const buildPopularFolders = (): TournamentFolder[] => [
       {
         id: 't-1',
@@ -8529,7 +8562,7 @@ export default function App() {
         teams: ['বাংলাদেশ', 'ভারত', 'পাকিস্তান', 'শ্রীলঙ্কা', 'আফগানিস্তান'],
         sport: 'cricket',
       },
-      ...POPULAR_LEAGUES_META.map((lg) => ({
+      ...activeMetaList.map((lg) => ({
         id: `league-${lg.id}`,
         name: `${lg.nameBn}`,
         teams: lg.defaultTeams,
@@ -8552,11 +8585,11 @@ export default function App() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           const existingIds = new Set(parsed.map((f: any) => String(f?.id || '')));
           const existingNames = parsed.map((f: any) => String(f?.name || '').toLowerCase());
-          const missing = POPULAR_LEAGUES_META.filter((lg) => {
+          const missing = activeMetaList.filter((lg) => {
             if (existingIds.has(`league-${lg.id}`)) return false;
             const codeLow = lg.code.toLowerCase();
             if (lg.id === 'ipl' && existingNames.some((n) => n.includes('ipl') || n.includes('আইপিএল'))) return false;
-            if (existingNames.some((n) => n.includes(codeLow))) return false;
+            if (codeLow.length >= 4 && existingNames.some((n) => n.includes(codeLow))) return false;
             return true;
           }).map((lg) => ({
             id: `league-${lg.id}`,
@@ -8583,11 +8616,11 @@ export default function App() {
     localStorage.setItem('cricket-tournaments', JSON.stringify(tournaments));
   }, [tournaments]);
 
-  // Automatic Popular Cricket (6) & Football (6) League Schedules
+  // Automatic Popular Cricket (15) & Football (16) League Schedules
   const [scheduleModalTab, setScheduleModalTab] = useState<'auto' | 'custom'>('auto');
   const [leagueSchedules, setLeagueSchedules] = useState<LeagueScheduleGroup[]>(() => {
     try {
-      const cached = localStorage.getItem('cricket-auto-league-schedules-v2');
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v3');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed?.leagues)) return parsed.leagues;
@@ -8598,7 +8631,7 @@ export default function App() {
   const [isLeagueSchedulesLoading, setIsLeagueSchedulesLoading] = useState(false);
   const [leagueSchedulesLastFetchedAt, setLeagueSchedulesLastFetchedAt] = useState<number | null>(() => {
     try {
-      const cached = localStorage.getItem('cricket-auto-league-schedules-v2');
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v3');
       if (cached) {
         const parsed = JSON.parse(cached);
         return typeof parsed?.fetchedAt === 'number' ? parsed.fetchedAt : null;
@@ -8618,7 +8651,7 @@ export default function App() {
         const fetchedAt = typeof data.fetchedAt === 'number' ? data.fetchedAt : Date.now();
         setLeagueSchedulesLastFetchedAt(fetchedAt);
         try {
-          localStorage.setItem('cricket-auto-league-schedules-v2', JSON.stringify({
+          localStorage.setItem('cricket-auto-league-schedules-v3', JSON.stringify({
             leagues: data.leagues,
             fetchedAt,
           }));
@@ -8698,6 +8731,12 @@ export default function App() {
 
   const deleteTournamentFolder = (id: string) => {
     setTournaments(prev => prev.filter(t => t.id !== id));
+    if (id.startsWith('league-')) {
+      const lgId = id.replace(/^league-/, '');
+      if (POPULAR_LEAGUES_META.some(m => m.id === lgId)) {
+        setRemovedLeagueIds(prev => (prev.includes(lgId) ? prev : [...prev, lgId]));
+      }
+    }
     toast.success(lang === 'bn' ? "টুর্নামেন্ট ফোল্ডার মুছে ফেলা হয়েছে" : "Tournament folder deleted");
   };
 
@@ -8964,9 +9003,73 @@ export default function App() {
     return set;
   }, [schedule]);
 
+  const activePopularLeagueCount = useMemo(() => {
+    return POPULAR_LEAGUES_META.filter((m) => !removedLeagueIdsSet.has(m.id)).length;
+  }, [removedLeagueIdsSet]);
+
   const autoLeagueActiveCount = useMemo(() => {
-    return leagueSchedules.reduce((acc, lg) => acc + (lg.liveCount || 0) + (lg.upcomingCount || 0), 0);
-  }, [leagueSchedules]);
+    return leagueSchedules
+      .filter((lg) => !removedLeagueIdsSet.has(lg.id))
+      .reduce((acc, lg) => acc + (lg.liveCount || 0) + (lg.upcomingCount || 0), 0);
+  }, [leagueSchedules, removedLeagueIdsSet]);
+
+  const handleRemovePopularLeague = useCallback((leagueId: string) => {
+    setRemovedLeagueIds((prev) => (prev.includes(leagueId) ? prev : [...prev, leagueId]));
+    setTournaments((prev) => prev.filter((t) => t.id !== `league-${leagueId}`));
+    const meta = POPULAR_LEAGUES_META.find((m) => m.id === leagueId);
+    toast.info(
+      lang === 'bn'
+        ? `🗑️ "${meta?.nameBn || leagueId}" লিগটি তালিকা থেকে বাদ দেওয়া হয়েছে (চাইলে আবার ফিরিয়ে আনতে পারবেন)`
+        : `🗑️ Removed "${meta?.nameEn || leagueId}" from popular leagues`
+    );
+  }, [lang]);
+
+  const handleRestorePopularLeague = useCallback((leagueId: string) => {
+    setRemovedLeagueIds((prev) => prev.filter((id) => id !== leagueId));
+    const meta = POPULAR_LEAGUES_META.find((m) => m.id === leagueId);
+    if (meta) {
+      const liveGroup = leagueSchedules.find((lg) => lg.id === leagueId);
+      setTournaments((prev) => {
+        if (prev.some((t) => t.id === `league-${leagueId}`)) return prev;
+        return [
+          ...prev,
+          {
+            id: `league-${meta.id}`,
+            name: meta.nameBn,
+            teams: liveGroup && liveGroup.teams.length > 0 ? liveGroup.teams : meta.defaultTeams,
+            sport: meta.sport,
+            leagueCode: meta.code,
+            description: meta.descBn,
+          },
+        ];
+      });
+    }
+    toast.success(
+      lang === 'bn'
+        ? `✅ "${meta?.nameBn || leagueId}" পুনরায় যুক্ত করা হয়েছে`
+        : `✅ Restored "${meta?.nameEn || leagueId}"`
+    );
+  }, [leagueSchedules, lang]);
+
+  const handleRestoreAllPopularLeagues = useCallback(() => {
+    setRemovedLeagueIds([]);
+    setTournaments((prev) => {
+      const existingIds = new Set(prev.map((t) => t.id));
+      const toRestore = POPULAR_LEAGUES_META.filter((m) => !existingIds.has(`league-${m.id}`)).map((meta) => {
+        const liveGroup = leagueSchedules.find((lg) => lg.id === meta.id);
+        return {
+          id: `league-${meta.id}`,
+          name: meta.nameBn,
+          teams: liveGroup && liveGroup.teams.length > 0 ? liveGroup.teams : meta.defaultTeams,
+          sport: meta.sport,
+          leagueCode: meta.code,
+          description: meta.descBn,
+        };
+      });
+      return toRestore.length > 0 ? [...prev, ...toRestore] : prev;
+    });
+    toast.success(lang === 'bn' ? '✅ বাদ দেওয়া সব লিগ পুনরায় যুক্ত করা হয়েছে' : '✅ Restored all removed leagues');
+  }, [leagueSchedules, lang]);
 
   const saveLeagueFixtureToSchedule = useCallback((fixture: LeagueFixtureItem) => {
     const d = new Date(fixture.startTimeIso);
@@ -21961,7 +22064,7 @@ export default function App() {
                   )}
                 >
                   <Sparkles size={13} />
-                  <span>{lang === 'bn' ? 'অটো লিগ সিডিউল (১২টি লিগ)' : 'Auto League Schedules (12)'}</span>
+                  <span>{lang === 'bn' ? `অটো লিগ সিডিউল (${activePopularLeagueCount}টি লিগ)` : `Auto League Schedules (${activePopularLeagueCount})`}</span>
                 </button>
                 <button
                   type="button"
@@ -21989,6 +22092,10 @@ export default function App() {
                     onLoadFixtureToMatch={loadLeagueFixtureToMatch}
                     onSaveFixtureToSchedule={saveLeagueFixtureToSchedule}
                     savedScheduleKeys={savedScheduleKeys}
+                    removedLeagueIds={removedLeagueIds}
+                    onRemoveLeague={handleRemovePopularLeague}
+                    onRestoreLeague={handleRestorePopularLeague}
+                    onRestoreAllLeagues={handleRestoreAllPopularLeagues}
                   />
                 ) : (
                 <>

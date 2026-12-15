@@ -6266,8 +6266,26 @@ async function startServer() {
   const cliPort = portEqArg
     ? Number(portEqArg.split("=")[1])
     : (portArgIdx !== -1 && process.argv[portArgIdx + 1] ? Number(process.argv[portArgIdx + 1]) : null);
-  const isDev = process.env.NODE_ENV !== "production" || process.argv.some((a) => a.includes("tsx"));
-  const PORT = (cliPort && !Number.isNaN(cliPort)) ? cliPort : (isDev ? 3000 : (Number(process.env.PORT) || 3000));
+  const lifecycle = process.env.npm_lifecycle_event || "";
+  const isTsxRuntime =
+    lifecycle === "dev" ||
+    process.argv.some((a) => a.includes("tsx")) ||
+    process.execArgv.some((a) => a.includes("tsx"));
+
+  const candidateDirs = [
+    path.join(process.cwd(), "dist"),
+    path.join(__dirname, "dist"),
+    path.resolve("dist")
+  ];
+  const distPath = candidateDirs.find(d => fs.existsSync(path.join(d, "index.html"))) || candidateDirs[0];
+  const distExists = fs.existsSync(path.join(distPath, "index.html"));
+  const isExplicitProduction =
+    process.env.NODE_ENV === "production" || lifecycle === "start" || (!isTsxRuntime && distExists);
+  const isProduction = isExplicitProduction && !isTsxRuntime;
+
+  const PORT = (cliPort && !Number.isNaN(cliPort))
+    ? cliPort
+    : (isTsxRuntime ? 3000 : (Number(process.env.PORT) || 3000));
 
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ extended: true, limit: "50mb" }));
@@ -9357,24 +9375,7 @@ Rules:
     }
   });
 
-  // Detect dev vs production mode accurately before mounting static / SW handlers
-  const lifecycle = process.env.npm_lifecycle_event || "";
-  const isTsxRuntime =
-    lifecycle === "dev" ||
-    process.argv.some((a) => a.includes("tsx")) ||
-    process.execArgv.some((a) => a.includes("tsx"));
-  const isExplicitProduction =
-    process.env.NODE_ENV === "production" || lifecycle === "start";
-
-  const candidateDirs = [
-    path.join(process.cwd(), "dist"),
-    path.join(__dirname, "dist"),
-    path.resolve("dist")
-  ];
-  const distPath = candidateDirs.find(d => fs.existsSync(path.join(d, "index.html"))) || candidateDirs[0];
-  const distExists = fs.existsSync(path.join(distPath, "index.html"));
-
-  const isProduction = isExplicitProduction && !isTsxRuntime;
+  // Log startup mode before mounting static / SW handlers
   console.log(`[Server] Starting on port ${PORT} in ${isProduction ? "PRODUCTION (serving dist)" : "DEVELOPMENT (Vite middleware)"} mode`);
 
   // Safe handler for Service Worker and Web Manifest to prevent ENOENT crashes & stale dev caching

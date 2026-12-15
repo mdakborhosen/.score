@@ -21,7 +21,8 @@ import {
   ExternalLink,
   PictureInPicture2,
   Sparkles,
-  ArrowUp
+  ArrowUp,
+  Clock
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MatchState, getShortTeamName, getFootballDisplayTeamName } from '../types';
@@ -404,7 +405,9 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         setYtSearchPageUrl(data.searchPageUrl);
       }
       if (Array.isArray(data?.suggestions)) {
-        setYtSuggestions(data.suggestions);
+        setYtSuggestions(
+          data.suggestions.filter((s: YouTubeLiveSuggestion) => Boolean(s?.isLive || s?.isUpcoming))
+        );
       } else {
         setYtSuggestions([]);
       }
@@ -912,11 +915,12 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
     const failedVid = extractYouTubeVideoId(failedUrl);
     const list = ytSuggestionsRef.current;
     const candidates = list.filter((item) => {
+      if (!item.isLive) return false;
       if (item.watchUrl === failedUrl || failedStreamUrlsRef.current.has(item.watchUrl)) return false;
       if (failedVid && item.videoId === failedVid) return false;
       return true;
     });
-    const backup = candidates.find((c) => c.isLive) || candidates[0];
+    const backup = candidates[0];
     if (backup) {
       pendingBackupForUrlRef.current = null;
       setStreamError(null);
@@ -2446,7 +2450,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
         );
       })()}
 
-      {/* YouTube Live Match Suggestions Strip for Current Teams */}
+      {/* YouTube Live & Upcoming Schedule Suggestions Strip for Current Teams */}
       <div className="border-t border-white/10 bg-slate-900/95 px-3 py-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -2457,8 +2461,8 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
             <Youtube size={14} className="text-rose-500 shrink-0" />
             <span className="text-[11px] font-black text-white">
               {lang === 'bn'
-                ? `ইউটিউব লাইভ ম্যাচ সাজেশন (${s1} vs ${s2})`
-                : `YouTube Live Suggestions (${s1} vs ${s2})`}
+                ? `ইউটিউব লাইভ ও আপকামিং সিডিউল (${s1} vs ${s2})`
+                : `YouTube Live & Upcoming (${s1} vs ${s2})`}
             </span>
             {ytSuggestions.length > 0 && (
               <span className="px-1.5 py-0.2 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono text-[9px] font-black">
@@ -2486,7 +2490,7 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
               }}
               disabled={ytLoading}
               className="px-2 py-1 rounded-lg bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/40 text-[10px] font-bold text-slate-200 flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50"
-              title={lang === 'bn' ? 'ইউটিউবে লাইভ ম্যাচ খুঁজুন' : 'Refresh YouTube Live Matches'}
+              title={lang === 'bn' ? 'ইউটিউবে লাইভ বা আপকামিং সিডিউল খুঁজুন' : 'Refresh Live & Upcoming Streams'}
             >
               <RefreshCw size={10} className={cn(ytLoading && 'animate-spin')} />
               <span>{lang === 'bn' ? 'খুঁজুন' : 'Refresh'}</span>
@@ -2514,17 +2518,22 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                 <RefreshCw size={13} className="animate-spin text-rose-400" />
                 <span>
                   {lang === 'bn'
-                    ? `${t1Name} vs ${t2Name}-এর ইউটিউব লাইভ ম্যাচ খোঁজা হচ্ছে...`
-                    : `Searching YouTube live matches for ${t1Name} vs ${t2Name}...`}
+                    ? `${t1Name} vs ${t2Name}-এর ইউটিউব লাইভ বা আপকামিং সিডিউল খোঁজা হচ্ছে...`
+                    : `Searching live or upcoming scheduled streams for ${t1Name} vs ${t2Name}...`}
                 </span>
               </div>
             ) : ytSuggestions.length === 0 ? (
-              <div className="py-2.5 px-3 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                <span>
-                  {lang === 'bn'
-                    ? 'এই মুহূর্তে সরাসরি ইউটিউব লাইভ সাজেশন পাওয়া যায়নি। রিফ্রেশ দিন অথবা সরাসরি YouTube বাটনে খুঁজুন।'
-                    : 'No live suggestions found right now. Try Refresh or search directly on YouTube.'}
-                </span>
+              <div className="py-2.5 px-3 rounded-xl bg-white/[0.03] border border-rose-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300 text-[10px] font-black uppercase tracking-wider shrink-0">
+                    {lang === 'bn' ? 'নট ফাউন্ড' : 'Not Found'}
+                  </span>
+                  <span className="text-slate-400">
+                    {lang === 'bn'
+                      ? `${t1Name} / ${t2Name}-এর কোনো লাইভ বা আপকামিং সিডিউল ইউটিউবে পাওয়া যায়নি।`
+                      : `No live or upcoming scheduled YouTube stream found for ${t1Name} / ${t2Name}.`}
+                  </span>
+                </div>
               </div>
             ) : (
               <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar">
@@ -2578,8 +2587,9 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                               <span>LIVE</span>
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-900/85 text-slate-200 text-[9px] font-bold">
-                              VIDEO
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shadow">
+                              <Clock size={9} />
+                              <span>{lang === 'bn' ? 'আপকামিং' : 'UPCOMING'}</span>
                             </span>
                           )}
                           {item.viewersText && (
@@ -2591,7 +2601,19 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
 
                         <div className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-rose-600/90 group-hover:bg-rose-500 text-white text-[9px] font-black flex items-center gap-1 shadow">
                           <Play size={9} />
-                          <span>{isPlayingNow ? (lang === 'bn' ? 'চলছে' : 'Playing') : (lang === 'bn' ? 'চালান' : 'Watch')}</span>
+                          <span>
+                            {isPlayingNow
+                              ? lang === 'bn'
+                                ? 'চলছে'
+                                : 'Playing'
+                              : item.isUpcoming
+                              ? lang === 'bn'
+                                ? 'সিডিউল'
+                                : 'Schedule'
+                              : lang === 'bn'
+                              ? 'চালান'
+                              : 'Watch'}
+                          </span>
                         </div>
                       </div>
 
@@ -2599,8 +2621,15 @@ export const CricfyTvLivePlayer: React.FC<CricfyTvLivePlayerProps> = ({
                         <div className="text-[11px] font-bold text-white line-clamp-2 leading-snug">
                           {item.title}
                         </div>
-                        <div className="text-[10px] text-cyan-300/85 truncate font-semibold">
-                          {item.channelName}
+                        <div className="space-y-0.5">
+                          {item.isUpcoming && item.scheduledText && (
+                            <div className="text-[9px] font-bold text-amber-300 truncate">
+                              {item.scheduledText}
+                            </div>
+                          )}
+                          <div className="text-[10px] text-cyan-300/85 truncate font-semibold">
+                            {item.channelName}
+                          </div>
                         </div>
                       </div>
                     </button>

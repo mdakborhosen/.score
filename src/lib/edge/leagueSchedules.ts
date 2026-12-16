@@ -33,9 +33,13 @@ export interface LeagueScheduleMeta {
   descEn: string;
   defaultTeams: string[];
   cricbuzzSlugPattern?: RegExp;
+  cricbuzzDirectUrl?: string;
+  cricbuzzTeamFilter?: string;
   espnLeagueSlug?: string;
+  espnExtraSlugs?: string[];
   espnCricketId?: string;
   flashscoreUrl?: string;
+  isInternational?: boolean;
   fallbackSeries?: { id: string; slug: string; seasonLabel: string };
 }
 
@@ -43,6 +47,9 @@ export interface LeagueScheduleGroup {
   id: string;
   code: string;
   sport: 'cricket' | 'football';
+  isInternational?: boolean;
+  isCustom?: boolean;
+  sourceUrl?: string;
   nameBn: string;
   nameEn: string;
   descBn: string;
@@ -684,6 +691,166 @@ export const POPULAR_LEAGUES_META: LeagueScheduleMeta[] = [
     ],
     espnLeagueSlug: 'jpn.1',
   },
+
+  // 7 International Cricket & Football Tournaments / Series
+  {
+    id: 'ban_intl',
+    code: 'BAN Intl',
+    sport: 'cricket',
+    isInternational: true,
+    nameBn: 'বাংলাদেশ আন্তর্জাতিক ক্রিকেট (BAN)',
+    nameEn: 'Bangladesh International Cricket',
+    descBn: 'বাংলাদেশ দলের টেস্ট, ওয়ানডে ও টি-টোয়েন্টি ম্যাচ',
+    descEn: 'Bangladesh Men & Women International Fixtures',
+    defaultTeams: [
+      'Bangladesh',
+      'India',
+      'Pakistan',
+      'Sri Lanka',
+      'Australia',
+      'England',
+      'New Zealand',
+      'South Africa',
+      'West Indies',
+      'Afghanistan',
+    ],
+    cricbuzzDirectUrl: 'https://www.cricbuzz.com/cricket-team/bangladesh/6/schedule',
+    cricbuzzTeamFilter: 'bangladesh',
+  },
+  {
+    id: 'icc_wc',
+    code: 'ICC Events',
+    sport: 'cricket',
+    isInternational: true,
+    nameBn: 'আইসিসি বিশ্বকাপ ও বড় ইভেন্ট',
+    nameEn: 'ICC World Cup & Major Events',
+    descBn: 'আইসিসি ওডিআই/টি-টোয়েন্টি বিশ্বকাপ ও চ্যাম্পিয়নস ট্রফি',
+    descEn: 'ICC World Cup, T20 WC & Qualifiers',
+    defaultTeams: [
+      'India',
+      'Australia',
+      'England',
+      'South Africa',
+      'New Zealand',
+      'Pakistan',
+      'Bangladesh',
+      'Sri Lanka',
+      'West Indies',
+      'Afghanistan',
+    ],
+    cricbuzzSlugPattern: /^(?:icc-|mens-t20-world-cup|cricket-world-cup|champions-trophy)[a-z0-9-]*\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '13453', slug: 'icc-cricket-world-cup-qualifier-play-off-2026', seasonLabel: 'ICC Events 2026' },
+  },
+  {
+    id: 'asia_cup',
+    code: 'Asia Cup',
+    sport: 'cricket',
+    isInternational: true,
+    nameBn: 'এশিয়া কাপ ক্রিকেট',
+    nameEn: 'ACC Asia Cup',
+    descBn: 'এশিয়ার শীর্ষ ক্রিকেট দলগুলোর মহাদেশীয় টুর্নামেন্ট',
+    descEn: 'Asian Cricket Council Championship',
+    defaultTeams: [
+      'Bangladesh',
+      'India',
+      'Pakistan',
+      'Sri Lanka',
+      'Afghanistan',
+      'UAE',
+      'Hong Kong',
+      'Nepal',
+    ],
+    cricbuzzSlugPattern: /(?:asia-cup|mens-asia-cup|acc-.*asia-cup)[a-z0-9-]*\d{4}(?:-\d{2})?$/i,
+    fallbackSeries: { id: '13658', slug: 'acc-womens-u19-asia-cup-2026', seasonLabel: 'Asia Cup 2026' },
+  },
+  {
+    id: 'intl_cricket',
+    code: 'Intl Cricket',
+    sport: 'cricket',
+    isInternational: true,
+    nameBn: 'আন্তর্জাতিক দ্বিপাক্ষিক ক্রিকেট',
+    nameEn: 'International Bilateral Cricket',
+    descBn: 'বিশ্বজুড়ে চলমান ও আসন্ন টেস্ট, ওয়ানডে ও টি-টোয়েন্টি সিরিজ',
+    descEn: 'Global International Tests, ODIs & T20Is',
+    defaultTeams: [
+      'India',
+      'Australia',
+      'England',
+      'South Africa',
+      'New Zealand',
+      'Pakistan',
+      'Sri Lanka',
+      'West Indies',
+      'Bangladesh',
+      'Afghanistan',
+    ],
+    cricbuzzDirectUrl: 'https://www.cricbuzz.com/cricket-schedule/upcoming-series/international',
+  },
+  {
+    id: 'fifa_wc',
+    code: 'World Cup',
+    sport: 'football',
+    isInternational: true,
+    nameBn: 'ফিফা বিশ্বকাপ (FIFA World Cup)',
+    nameEn: 'FIFA World Cup',
+    descBn: 'বিশ্ব ফুটবলের সর্বোচ্চ আন্তর্জাতিক আসর',
+    descEn: 'FIFA World Cup Global Finals',
+    defaultTeams: [
+      'Argentina',
+      'Brazil',
+      'France',
+      'Spain',
+      'England',
+      'Germany',
+      'Portugal',
+      'Netherlands',
+    ],
+    espnLeagueSlug: 'fifa.world',
+  },
+  {
+    id: 'intl_football',
+    code: 'FIFA / Nations',
+    sport: 'football',
+    isInternational: true,
+    nameBn: 'আন্তর্জাতিক ফ্রেন্ডলি ও নেশনস লিগ',
+    nameEn: 'International Friendlies & Nations League',
+    descBn: 'ফিফা আন্তর্জাতিক ফ্রেন্ডলি ও উয়েফা নেশনস লিগ ম্যাচ',
+    descEn: 'FIFA International Friendlies & UEFA Nations League',
+    defaultTeams: [
+      'Argentina',
+      'Brazil',
+      'France',
+      'Spain',
+      'England',
+      'Germany',
+      'Portugal',
+      'Italy',
+    ],
+    espnLeagueSlug: 'fifa.friendly',
+    espnExtraSlugs: ['uefa.nations'],
+  },
+  {
+    id: 'euro_copa',
+    code: 'Euro / Copa',
+    sport: 'football',
+    isInternational: true,
+    nameBn: 'ইউরো, কোপা আমেরিকা ও এশিয়ান কাপ',
+    nameEn: 'UEFA Euro, Copa América & Asian Cup',
+    descBn: 'মহাদেশীয় আন্তর্জাতিক ফুটবল চ্যাম্পিয়নশিপ',
+    descEn: 'Major Continental Football Championships',
+    defaultTeams: [
+      'Spain',
+      'Argentina',
+      'France',
+      'England',
+      'Brazil',
+      'Colombia',
+      'Japan',
+      'South Korea',
+    ],
+    espnLeagueSlug: 'uefa.euro',
+    espnExtraSlugs: ['conmebol.america', 'afc.asian.cup'],
+  },
 ];
 
 async function fetchWithTimeout(url: string, timeoutMs = 6500): Promise<Response | null> {
@@ -817,7 +984,8 @@ function extractBalancedJsonAt(str: string, braceStartIdx: number): any | null {
 function parseCricbuzzSeriesMatches(
   html: string,
   meta: LeagueScheduleMeta,
-  expectedSeriesId?: string
+  expectedSeriesId?: string,
+  teamFilter?: string
 ): {
   seasonLabel: string;
   fixtures: LeagueFixtureItem[];
@@ -832,6 +1000,7 @@ function parseCricbuzzSeriesMatches(
   const fixtures: LeagueFixtureItem[] = [];
   let detectedSeriesName = meta.fallbackSeries?.seasonLabel || meta.nameEn;
   let capturedSeriesName = false;
+  const teamFilterLow = (teamFilter || '').toLowerCase().trim();
 
   let searchIdx = 0;
   const marker = '"matchInfo":{';
@@ -844,7 +1013,7 @@ function parseCricbuzzSeriesMatches(
     const matchInfo = extractBalancedJsonAt(normalized, infoStart);
     if (!matchInfo || !matchInfo.matchId) continue;
 
-    // Cricbuzz embeds global ticker/sidebar matchInfo objects on every page; strictly keep only matches from this series
+    // Cricbuzz embeds global ticker/sidebar matchInfo objects on every page; strictly keep only matches from this series when expectedSeriesId is given
     if (expectedSeriesId && String(matchInfo.seriesId ?? '') !== String(expectedSeriesId)) {
       continue;
     }
@@ -856,6 +1025,11 @@ function parseCricbuzzSeriesMatches(
     const t1Raw = String(matchInfo.team1?.teamName || matchInfo.team1?.teamSName || '').trim();
     const t2Raw = String(matchInfo.team2?.teamName || matchInfo.team2?.teamSName || '').trim();
     if (!t1Raw || !t2Raw) continue;
+
+    if (teamFilterLow) {
+      const matchHay = `${t1Raw} ${t2Raw} ${matchInfo.seriesName || ''}`.toLowerCase();
+      if (!matchHay.includes(teamFilterLow)) continue;
+    }
 
     const t1 = toTitleCaseIfUpper(t1Raw);
     const t2 = toTitleCaseIfUpper(t2Raw);
@@ -951,12 +1125,13 @@ function extractYearFromSlug(slug: string): number {
   return m ? parseInt(m[1], 10) : 0;
 }
 
-async function discoverLatestCricketSeriesByLeague(): Promise<Map<string, { id: string; slug: string; isUpcomingList: boolean }>> {
+export async function discoverLatestCricketSeriesByLeague(): Promise<Map<string, { id: string; slug: string; isUpcomingList: boolean }>> {
   const year = new Date().getUTCFullYear();
-  const [leagueUpcomingHtml, t20SeriesHtml, domesticSeriesHtml, archCurHtml, archNextHtml, archPrevHtml] = await Promise.all([
+  const [leagueUpcomingHtml, t20SeriesHtml, domesticSeriesHtml, intlSeriesHtml, archCurHtml, archNextHtml, archPrevHtml] = await Promise.all([
     fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/upcoming-series/league', 5500),
     fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/series/t20', 5500),
     fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/upcoming-series/domestic', 5500),
+    fetchTextSafe('https://www.cricbuzz.com/cricket-schedule/upcoming-series/international', 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year}`, 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year + 1}`, 5500),
     fetchTextSafe(`https://www.cricbuzz.com/cricket-scorecard-archives/${year - 1}`, 5500),
@@ -966,6 +1141,7 @@ async function discoverLatestCricketSeriesByLeague(): Promise<Map<string, { id: 
     ...extractSeriesLinksFromHtml(leagueUpcomingHtml),
     ...extractSeriesLinksFromHtml(t20SeriesHtml),
     ...extractSeriesLinksFromHtml(domesticSeriesHtml),
+    ...extractSeriesLinksFromHtml(intlSeriesHtml),
   ];
   const archiveCandidates = [
     ...extractSeriesLinksFromHtml(archNextHtml),
@@ -1040,9 +1216,19 @@ async function fetchCricketLeagueSchedule(
   let seasonLabel = meta.fallbackSeries?.seasonLabel || meta.nameEn;
   let fixtures: LeagueFixtureItem[] = [];
 
-  if (series) {
+  if (meta.cricbuzzDirectUrl) {
+    const html = await fetchTextSafe(meta.cricbuzzDirectUrl, 6500);
+    const parsed = parseCricbuzzSeriesMatches(html, meta, undefined, meta.cricbuzzTeamFilter);
+    seasonLabel = meta.isInternational ? meta.nameEn : (parsed.seasonLabel || seasonLabel);
+    fixtures = parsed.fixtures;
+    if (meta.id === 'ban_intl') {
+      const resultsHtml = await fetchTextSafe('https://www.cricbuzz.com/cricket-team/bangladesh/6/results', 6000);
+      const parsedRes = parseCricbuzzSeriesMatches(resultsHtml, meta, undefined, 'bangladesh');
+      fixtures = [...fixtures, ...parsedRes.fixtures];
+    }
+  } else if (series) {
     const html = await fetchTextSafe(`https://www.cricbuzz.com/cricket-series/${series.id}/${series.slug}/matches`, 6500);
-    const parsed = parseCricbuzzSeriesMatches(html, meta, series.id);
+    const parsed = parseCricbuzzSeriesMatches(html, meta, series.id, meta.cricbuzzTeamFilter);
     seasonLabel = parsed.seasonLabel || seasonLabel;
     fixtures = parsed.fixtures;
   }
@@ -1064,6 +1250,7 @@ async function fetchCricketLeagueSchedule(
     id: meta.id,
     code: meta.code,
     sport: 'cricket',
+    isInternational: meta.isInternational,
     nameBn: meta.nameBn,
     nameEn: meta.nameEn,
     descBn: meta.descBn,
@@ -1246,43 +1433,57 @@ async function fetchFootballLeagueSchedule(meta: LeagueScheduleMeta): Promise<Le
     };
   }
 
-  const slug = meta.espnLeagueSlug || 'eng.1';
-  const baseData = await fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard`, 6000);
+  const slugsToQuery = [meta.espnLeagueSlug || 'eng.1', ...(meta.espnExtraSlugs || [])];
+  const basePayloads = await Promise.all(
+    slugsToQuery.map((sl) =>
+      fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${sl}/scoreboard`, 6000)
+    )
+  );
 
-  let fixtures: LeagueFixtureItem[] = baseData ? parseEspnSoccerEvents(baseData, meta) : [];
-  const seasonDisplay = String(baseData?.leagues?.[0]?.season?.displayName || '').trim();
+  let fixtures: LeagueFixtureItem[] = [];
+  let seasonDisplay = '';
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const extraRequests: Array<{ slug: string; yyyymmdd: string }> = [];
+
+  basePayloads.forEach((baseData, idx) => {
+    if (!baseData) return;
+    const sl = slugsToQuery[idx];
+    fixtures.push(...parseEspnSoccerEvents(baseData, meta));
+    if (!seasonDisplay) {
+      seasonDisplay = String(baseData?.leagues?.[0]?.season?.displayName || '').trim();
+    }
+
+    const cal = baseData?.leagues?.[0]?.calendar;
+    if (Array.isArray(cal) && cal.length > 0) {
+      if (typeof cal[0] === 'string') {
+        const upcomingDates = (cal as string[])
+          .map((d) => String(d).slice(0, 10))
+          .filter((d) => d >= todayStr)
+          .slice(0, 4);
+        for (const d of upcomingDates) {
+          extraRequests.push({ slug: sl, yyyymmdd: d.replace(/-/g, '') });
+        }
+      } else if (Array.isArray(cal[0]?.entries)) {
+        const entries = cal[0].entries as Array<{ startDate?: string; endDate?: string }>;
+        const activeEntry = entries.find((e) => (e.endDate || '').slice(0, 10) >= todayStr) || entries[0];
+        const probeStart =
+          activeEntry?.startDate && activeEntry.startDate.slice(0, 10) > todayStr
+            ? activeEntry.startDate
+            : new Date().toISOString();
+        const tueWedCount = sl === 'uefa.champions' ? 18 : 6;
+        for (const d of getUpcomingTueWedDates(probeStart, tueWedCount)) {
+          extraRequests.push({ slug: sl, yyyymmdd: d });
+        }
+      }
+    }
+  });
+
   const seasonLabel = seasonDisplay ? `${meta.code} ${seasonDisplay}` : meta.nameEn;
 
-  const cal = baseData?.leagues?.[0]?.calendar;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const dateStringsToFetch: string[] = [];
-
-  if (Array.isArray(cal) && cal.length > 0) {
-    if (typeof cal[0] === 'string') {
-      // Standard domestic league calendar array of ISO date strings
-      const upcomingDates = (cal as string[])
-        .map((d) => String(d).slice(0, 10))
-        .filter((d) => d >= todayStr)
-        .slice(0, 4);
-      for (const d of upcomingDates) {
-        dateStringsToFetch.push(d.replace(/-/g, ''));
-      }
-    } else if (Array.isArray(cal[0]?.entries)) {
-      // Stage-based calendar (e.g. UEFA Champions League)
-      const entries = cal[0].entries as Array<{ startDate?: string; endDate?: string }>;
-      const activeEntry = entries.find((e) => (e.endDate || '').slice(0, 10) >= todayStr) || entries[0];
-      const probeStart =
-        activeEntry?.startDate && activeEntry.startDate.slice(0, 10) > todayStr
-          ? activeEntry.startDate
-          : new Date().toISOString();
-      dateStringsToFetch.push(...getUpcomingTueWedDates(probeStart, 18));
-    }
-  }
-
-  if (dateStringsToFetch.length > 0) {
+  if (extraRequests.length > 0) {
     const extraPayloads = await Promise.all(
-      dateStringsToFetch.map((yyyymmdd) =>
-        fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${yyyymmdd}`, 5000)
+      extraRequests.slice(0, 18).map(({ slug: sl, yyyymmdd }) =>
+        fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/${sl}/scoreboard?dates=${yyyymmdd}`, 5000)
       )
     );
     for (const payload of extraPayloads) {
@@ -1303,6 +1504,7 @@ async function fetchFootballLeagueSchedule(meta: LeagueScheduleMeta): Promise<Le
     id: meta.id,
     code: meta.code,
     sport: 'football',
+    isInternational: meta.isInternational,
     nameBn: meta.nameBn,
     nameEn: meta.nameEn,
     descBn: meta.descBn,
@@ -1313,6 +1515,77 @@ async function fetchFootballLeagueSchedule(meta: LeagueScheduleMeta): Promise<Le
     liveCount: sorted.filter((f) => f.status === 'live').length,
     upcomingCount: sorted.filter((f) => f.status === 'upcoming').length,
     finishedCount: sorted.filter((f) => f.status === 'finished').length,
+    lastUpdated: Date.now(),
+  };
+}
+
+export async function fetchCustomLeagueSchedule(input: {
+  id: string;
+  name: string;
+  code?: string;
+  sport: 'cricket' | 'football';
+  sourceUrlOrSlug: string;
+}): Promise<LeagueScheduleGroup> {
+  const cleanSrc = (input.sourceUrlOrSlug || '').trim();
+  const code = (input.code || input.name).trim().slice(0, 16) || 'CUSTOM';
+  const meta: LeagueScheduleMeta = {
+    id: input.id,
+    code,
+    sport: input.sport,
+    nameBn: input.name,
+    nameEn: input.name,
+    descBn: 'কাস্টম যুক্ত লিগ',
+    descEn: 'User Added Custom League',
+    defaultTeams: [],
+  };
+
+  if (input.sport === 'cricket') {
+    const cbMatch = cleanSrc.match(/cricket-series\/(\d+)\/([a-z0-9-]+)/i);
+    if (cbMatch) {
+      const discovered = { id: cbMatch[1], slug: cbMatch[2] };
+      const group = await fetchCricketLeagueSchedule(meta, discovered, new Map());
+      return { ...group, isCustom: true, sourceUrl: cleanSrc };
+    }
+    if (/^https?:\/\//i.test(cleanSrc)) {
+      meta.cricbuzzDirectUrl = cleanSrc;
+      const group = await fetchCricketLeagueSchedule(meta, undefined, new Map());
+      return { ...group, isCustom: true, sourceUrl: cleanSrc };
+    }
+  } else {
+    if (/flashscore\.com/i.test(cleanSrc)) {
+      meta.flashscoreUrl = cleanSrc.includes('/fixtures') ? cleanSrc : `${cleanSrc.replace(/\/+$/, '')}/fixtures/`;
+      const group = await fetchFootballLeagueSchedule(meta);
+      return { ...group, isCustom: true, sourceUrl: cleanSrc };
+    }
+    const espnMatch = cleanSrc.match(/espn\.com\/soccer\/(?:scoreboard\/_\/)?league\/([a-z0-9.]+)/i);
+    if (espnMatch) {
+      meta.espnLeagueSlug = espnMatch[1].toLowerCase();
+      const group = await fetchFootballLeagueSchedule(meta);
+      return { ...group, isCustom: true, sourceUrl: cleanSrc };
+    }
+    if (/^[a-z]{2,6}\.\d+$|^uefa\.[a-z]+$|^fifa\.[a-z]+$|^conmebol\.[a-z]+$/i.test(cleanSrc)) {
+      meta.espnLeagueSlug = cleanSrc.toLowerCase();
+      const group = await fetchFootballLeagueSchedule(meta);
+      return { ...group, isCustom: true, sourceUrl: cleanSrc };
+    }
+  }
+
+  return {
+    id: meta.id,
+    code: meta.code,
+    sport: meta.sport,
+    isCustom: true,
+    sourceUrl: cleanSrc,
+    nameBn: meta.nameBn,
+    nameEn: meta.nameEn,
+    descBn: meta.descBn,
+    descEn: meta.descEn,
+    seasonLabel: meta.nameEn,
+    teams: [],
+    fixtures: [],
+    liveCount: 0,
+    upcomingCount: 0,
+    finishedCount: 0,
     lastUpdated: Date.now(),
   };
 }

@@ -11,7 +11,12 @@ import * as cheerio from "cheerio";
 import { GoogleGenAI, Type, type FunctionDeclaration } from "@google/genai";
 import { INITIAL_SPORTS_NEWS, type SportsNewsArticle } from "./data/sportsNewsData.ts";
 import { searchYouTubeLiveMatches } from "./src/lib/edge/youtubeLiveSearch.ts";
-import { fetchAllPopularLeagueSchedules, POPULAR_LEAGUES_META } from "./src/lib/edge/leagueSchedules.ts";
+import {
+  fetchAllPopularLeagueSchedules,
+  fetchCustomLeagueSchedule,
+  POPULAR_LEAGUES_META,
+} from "./src/lib/edge/leagueSchedules.ts";
+import { fetchLeagueStandings } from "./src/lib/edge/leagueStandings.ts";
 import { detectLiveDramaEvent, type LiveDramaEventKind } from "./src/lib/edge/edgeShared.ts";
 
 dotenv.config();
@@ -7058,6 +7063,86 @@ Return ONLY valid JSON without markdown fences.`
         leagues: [],
         fetchedAt: Date.now(),
         error: err?.message || "Failed to fetch league schedules",
+      });
+    }
+  });
+
+  const leagueStandingsCache = new Map<string, { time: number; data: any }>();
+  app.get("/api/leagues/standings", async (req, res) => {
+    try {
+      const leagueId = String(req.query.leagueId || req.query.league || "").trim();
+      if (!leagueId) {
+        return res.status(400).json({ success: false, error: "leagueId is required" });
+      }
+      const sportRaw = String(req.query.sport || "").toLowerCase().trim();
+      const sport = sportRaw === "cricket" || sportRaw === "football" ? sportRaw : undefined;
+      const sourceUrl = String(req.query.sourceUrl || "").trim() || undefined;
+      const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+      const cacheKey = `${leagueId.toLowerCase()}|${sport || ""}|${sourceUrl || ""}`;
+      const now = Date.now();
+      const cached = leagueStandingsCache.get(cacheKey);
+      if (!forceRefresh && cached && now - cached.time < 10 * 60 * 1000) {
+        return res.json(cached.data);
+      }
+      const data = await fetchLeagueStandings({ leagueId, sport, sourceUrl });
+      if (data.success && data.groups.length > 0) {
+        leagueStandingsCache.set(cacheKey, { time: now, data });
+      }
+      return res.json(data);
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        leagueId: String(req.query.leagueId || ""),
+        leagueName: "",
+        sport: "football",
+        groups: [],
+        updatedAt: Date.now(),
+        error: err?.message || "Failed to fetch standings",
+      });
+    }
+  });
+
+  app.post("/api/leagues/custom-schedule", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const name = String(body.name || "").trim();
+      const sport = String(body.sport || "").toLowerCase().trim() === "cricket" ? "cricket" : "football";
+      const sourceUrlOrSlug = String(body.sourceUrlOrSlug || body.sourceUrl || body.slug || "").trim();
+      if (!sourceUrlOrSlug) {
+        return res.status(400).json({
+          success: false,
+          error: "Cricbuzz series URL, ESPN league slug, or Flashscore URL is required",
+        });
+      }
+      const cleanId =
+        String(body.id || "")
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "") ||
+        `custom-${sourceUrlOrSlug
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 32)}`;
+      const cleanCode =
+        String(body.code || "")
+          .trim()
+          .toUpperCase()
+          .slice(0, 12) ||
+        (name ? name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase() || "CUST" : "CUST");
+
+      const league = await fetchCustomLeagueSchedule({
+        id: cleanId,
+        name: name || sourceUrlOrSlug,
+        code: cleanCode,
+        sport,
+        sourceUrlOrSlug,
+      });
+      return res.json({ success: true, league });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to fetch custom league schedule",
       });
     }
   });

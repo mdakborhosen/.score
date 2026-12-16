@@ -101,7 +101,8 @@ import {
   CloudRain,
   Volume2,
   Columns2,
-  Star
+  Star,
+  SlidersHorizontal
 } from 'lucide-react';
 import { INITIAL_SPORTS_NEWS, SportsNewsArticle } from '../data/sportsNewsData';
 import { toast } from 'sonner';
@@ -8616,11 +8617,11 @@ export default function App() {
     localStorage.setItem('cricket-tournaments', JSON.stringify(tournaments));
   }, [tournaments]);
 
-  // Automatic Popular Cricket (15) & Football (16) League Schedules
+  // Automatic Popular Cricket, Football & International League Schedules
   const [scheduleModalTab, setScheduleModalTab] = useState<'auto' | 'custom'>('auto');
   const [leagueSchedules, setLeagueSchedules] = useState<LeagueScheduleGroup[]>(() => {
     try {
-      const cached = localStorage.getItem('cricket-auto-league-schedules-v3');
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v4');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed?.leagues)) return parsed.leagues;
@@ -8631,7 +8632,7 @@ export default function App() {
   const [isLeagueSchedulesLoading, setIsLeagueSchedulesLoading] = useState(false);
   const [leagueSchedulesLastFetchedAt, setLeagueSchedulesLastFetchedAt] = useState<number | null>(() => {
     try {
-      const cached = localStorage.getItem('cricket-auto-league-schedules-v3');
+      const cached = localStorage.getItem('cricket-auto-league-schedules-v4');
       if (cached) {
         const parsed = JSON.parse(cached);
         return typeof parsed?.fetchedAt === 'number' ? parsed.fetchedAt : null;
@@ -8639,6 +8640,163 @@ export default function App() {
     } catch {}
     return null;
   });
+
+  // Pinned leagues, custom user leagues, off-season toggle, match start alerts, hidden modules
+  const [pinnedLeagueIds, setPinnedLeagueIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('cricket-pinned-popular-leagues-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricket-pinned-popular-leagues-v1', JSON.stringify(pinnedLeagueIds));
+    } catch {}
+  }, [pinnedLeagueIds]);
+
+  const [customLeagues, setCustomLeagues] = useState<LeagueScheduleGroup[]>(() => {
+    try {
+      const raw = localStorage.getItem('cricket-custom-leagues-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricket-custom-leagues-v1', JSON.stringify(customLeagues));
+    } catch {}
+  }, [customLeagues]);
+
+  const [hideOffSeasonLeagues, setHideOffSeasonLeagues] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cricket-hide-offseason-leagues-v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricket-hide-offseason-leagues-v1', hideOffSeasonLeagues ? '1' : '0');
+    } catch {}
+  }, [hideOffSeasonLeagues]);
+
+  type LeagueAlertItem = {
+    id: string;
+    team1: string;
+    team2: string;
+    leagueCode: string;
+    startTimeIso: string;
+    sport: 'cricket' | 'football';
+  };
+  const [leagueMatchAlerts, setLeagueMatchAlerts] = useState<LeagueAlertItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('cricket-match-alerts-v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricket-match-alerts-v1', JSON.stringify(leagueMatchAlerts));
+    } catch {}
+  }, [leagueMatchAlerts]);
+
+  type HiddenModulesState = {
+    betslip?: boolean;
+    betjili365?: boolean;
+    aiAssistant?: boolean;
+    news?: boolean;
+    dualView?: boolean;
+    cricfy?: boolean;
+  };
+  const [hiddenModules, setHiddenModules] = useState<HiddenModulesState>(() => {
+    try {
+      const raw = localStorage.getItem('cricket-hidden-modules-v1');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('cricket-hidden-modules-v1', JSON.stringify(hiddenModules));
+    } catch {}
+  }, [hiddenModules]);
+
+  const [isShowingCustomizeModal, setIsShowingCustomizeModal] = useState(false);
+
+  const toggleHiddenModule = useCallback((key: keyof HiddenModulesState) => {
+    setHiddenModules((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  // Safely leave a tab if the user hides it
+  useEffect(() => {
+    if (hiddenModules.betslip && activeMainTab === 'betslip') {
+      setActiveMainTab('scorer');
+    }
+    if (hiddenModules.betjili365 && activeSubPage === 'betjili365') {
+      handleGoBackSubPage();
+    }
+    if (hiddenModules.cricfy && activeSubPage === 'cricfy') {
+      handleGoBackSubPage();
+    }
+    if (hiddenModules.dualView && matchLineupView === 'dual') {
+      setMatchLineupView('single');
+    }
+  }, [hiddenModules, activeMainTab, activeSubPage, matchLineupView, setActiveMainTab, handleGoBackSubPage]);
+
+  // 30s background match-start alert checker for alerted league fixtures
+  const firedLeagueAlertKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (leagueMatchAlerts.length === 0) return;
+    const checkAlerts = () => {
+      const now = Date.now();
+      for (const al of leagueMatchAlerts) {
+        const ts = new Date(al.startTimeIso).getTime();
+        if (!Number.isFinite(ts)) continue;
+        const diffMin = (ts - now) / 60000;
+        if (diffMin > 0 && diffMin <= 15) {
+          const k = `al-15-${al.id}`;
+          if (!firedLeagueAlertKeysRef.current.has(k)) {
+            firedLeagueAlertKeysRef.current.add(k);
+            const mins = Math.max(1, Math.round(diffMin));
+            const msgBn = `⏰ ${mins} মিনিট পর শুরু: ${al.leagueCode} • ${al.team1} vs ${al.team2}`;
+            const msgEn = `⏰ Starts in ${mins}m: ${al.leagueCode} • ${al.team1} vs ${al.team2}`;
+            toast.info(lang === 'bn' ? msgBn : msgEn);
+            if (soundEffectsEnabled) playMatchChime('milestone');
+            if (voiceCommentaryEnabled) speakCommentary(lang === 'bn' ? msgBn : msgEn, lang, msgEn, k);
+            if (notificationsEnabled) {
+              sendMatchNotification(lang === 'bn' ? 'ম্যাচ শুরুর অ্যালার্ট' : 'Match Starting Soon', lang === 'bn' ? msgBn : msgEn);
+            }
+          }
+        } else if (diffMin <= 0 && diffMin >= -10) {
+          const k = `al-live-${al.id}`;
+          if (!firedLeagueAlertKeysRef.current.has(k)) {
+            firedLeagueAlertKeysRef.current.add(k);
+            const msgBn = `🔴 ম্যাচ শুরু হয়েছে: ${al.leagueCode} • ${al.team1} vs ${al.team2}`;
+            const msgEn = `🔴 Match Started: ${al.leagueCode} • ${al.team1} vs ${al.team2}`;
+            toast.success(lang === 'bn' ? msgBn : msgEn);
+            if (soundEffectsEnabled) playMatchChime('four');
+            if (voiceCommentaryEnabled) speakCommentary(lang === 'bn' ? msgBn : msgEn, lang, msgEn, k);
+            if (notificationsEnabled) {
+              sendMatchNotification(lang === 'bn' ? 'ম্যাচ লাইভ!' : 'Match Started!', lang === 'bn' ? msgBn : msgEn);
+            }
+          }
+        }
+      }
+    };
+    checkAlerts();
+    const tId = window.setInterval(checkAlerts, 30000);
+    return () => window.clearInterval(tId);
+  }, [leagueMatchAlerts, lang, soundEffectsEnabled, voiceCommentaryEnabled, notificationsEnabled]);
 
   const refreshLeagueSchedules = useCallback(async (force = false) => {
     setIsLeagueSchedulesLoading(true);
@@ -8651,7 +8809,7 @@ export default function App() {
         const fetchedAt = typeof data.fetchedAt === 'number' ? data.fetchedAt : Date.now();
         setLeagueSchedulesLastFetchedAt(fetchedAt);
         try {
-          localStorage.setItem('cricket-auto-league-schedules-v3', JSON.stringify({
+          localStorage.setItem('cricket-auto-league-schedules-v4', JSON.stringify({
             leagues: data.leagues,
             fetchedAt,
           }));
@@ -9003,15 +9161,193 @@ export default function App() {
     return set;
   }, [schedule]);
 
+  const mergedLeagueSchedules = useMemo(() => {
+    const customIds = new Set(customLeagues.map((c) => c.id));
+    return [...customLeagues, ...leagueSchedules.filter((lg) => !customIds.has(lg.id))];
+  }, [customLeagues, leagueSchedules]);
+
   const activePopularLeagueCount = useMemo(() => {
-    return POPULAR_LEAGUES_META.filter((m) => !removedLeagueIdsSet.has(m.id)).length;
-  }, [removedLeagueIdsSet]);
+    return (
+      POPULAR_LEAGUES_META.filter((m) => !removedLeagueIdsSet.has(m.id)).length +
+      customLeagues.filter((c) => !removedLeagueIdsSet.has(c.id)).length
+    );
+  }, [removedLeagueIdsSet, customLeagues]);
 
   const autoLeagueActiveCount = useMemo(() => {
-    return leagueSchedules
+    return mergedLeagueSchedules
       .filter((lg) => !removedLeagueIdsSet.has(lg.id))
       .reduce((acc, lg) => acc + (lg.liveCount || 0) + (lg.upcomingCount || 0), 0);
-  }, [leagueSchedules, removedLeagueIdsSet]);
+  }, [mergedLeagueSchedules, removedLeagueIdsSet]);
+
+  const alertedFixtureIds = useMemo(
+    () => leagueMatchAlerts.map((a) => a.id),
+    [leagueMatchAlerts]
+  );
+
+  const togglePinLeague = useCallback((leagueId: string) => {
+    setPinnedLeagueIds((prev) =>
+      prev.includes(leagueId) ? prev.filter((id) => id !== leagueId) : [...prev, leagueId]
+    );
+  }, []);
+
+  const toggleFixtureAlert = useCallback(async (fixture: LeagueFixtureItem) => {
+    const exists = leagueMatchAlerts.some((a) => a.id === fixture.id);
+    if (exists) {
+      setLeagueMatchAlerts((prev) => prev.filter((a) => a.id !== fixture.id));
+      toast.info(
+        lang === 'bn'
+          ? `🔕 "${fixture.team1} vs ${fixture.team2}" অ্যালার্ট বন্ধ হয়েছে`
+          : `🔕 Alert removed for "${fixture.team1} vs ${fixture.team2}"`
+      );
+      return;
+    }
+    const perm = await requestMatchNotificationPermission();
+    if (perm === 'granted') setNotificationsEnabled(true);
+    setLeagueMatchAlerts((prev) => [
+      ...prev,
+      {
+        id: fixture.id,
+        team1: fixture.team1,
+        team2: fixture.team2,
+        leagueCode: fixture.leagueCode,
+        startTimeIso: fixture.startTimeIso,
+        sport: fixture.sport,
+      },
+    ]);
+    toast.success(
+      lang === 'bn'
+        ? `🔔 "${fixture.team1} vs ${fixture.team2}" শুরুর ১৫ মিনিট আগে রিমাইন্ডার পাবেন`
+        : `🔔 You will be notified 15m before "${fixture.team1} vs ${fixture.team2}"`
+    );
+  }, [leagueMatchAlerts, lang]);
+
+  const handleAddCustomLeague = useCallback(async (payload: {
+    name: string;
+    code: string;
+    sport: 'cricket' | 'football';
+    sourceUrlOrSlug: string;
+  }) => {
+    try {
+      const res = await fetch('/api/leagues/custom-schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.league) {
+        toast.error(data?.error || (lang === 'bn' ? 'কাস্টম লিগ আনা যায়নি' : 'Failed to fetch custom league'));
+        return false;
+      }
+      const added: LeagueScheduleGroup = data.league;
+      setCustomLeagues((prev) => [added, ...prev.filter((c) => c.id !== added.id)]);
+      setTournaments((prev) => {
+        if (prev.some((t) => t.id === `league-${added.id}`)) return prev;
+        return [
+          {
+            id: `league-${added.id}`,
+            name: added.nameBn,
+            teams: added.teams,
+            sport: added.sport,
+            leagueCode: added.code,
+            description: added.descBn,
+          },
+          ...prev,
+        ];
+      });
+      toast.success(
+        lang === 'bn'
+          ? `✅ "${added.nameBn}" (${added.fixtures.length}টি ম্যাচসহ) যুক্ত হয়েছে!`
+          : `✅ Added "${added.nameEn}" (${added.fixtures.length} fixtures)`
+      );
+      return true;
+    } catch {
+      toast.error(lang === 'bn' ? 'নেটওয়ার্ক ত্রুটি, আবার চেষ্টা করুন' : 'Network error adding league');
+      return false;
+    }
+  }, [lang]);
+
+  const handleDeleteCustomLeague = useCallback((leagueId: string) => {
+    setCustomLeagues((prev) => prev.filter((c) => c.id !== leagueId));
+    setPinnedLeagueIds((prev) => prev.filter((id) => id !== leagueId));
+    setTournaments((prev) => prev.filter((t) => t.id !== `league-${leagueId}`));
+    toast.info(lang === 'bn' ? 'কাস্টম লিগটি মুছে ফেলা হয়েছে' : 'Custom league removed');
+  }, [lang]);
+
+  const handleCleanupDemoAndUnused = useCallback(() => {
+    const linkedIds = new Set<string>();
+    for (const c of savedSlipCardsRef.current || []) {
+      for (const ev of c.slipData.events) {
+        if (ev.linkedMatchId) linkedIds.add(ev.linkedMatchId);
+      }
+    }
+    let removedDemoCount = 0;
+    const allCurr = matchesRef.current || [];
+    const keptMatches = allCurr.filter((m) => {
+      if (linkedIds.has(m.id)) return true;
+      const u = String(m.liveMatchUrl || '').toLowerCase();
+      const isDemo =
+        u.startsWith('demo://') ||
+        u.startsWith('test://') ||
+        Boolean(m.isDefaultMatch) ||
+        m.id.startsWith('demo-');
+      if (isDemo && !m.isSystemLocked) {
+        removedDemoCount++;
+        deletedMatchIdsRef.current.add(m.id);
+        return false;
+      }
+      return true;
+    });
+
+    if (removedDemoCount > 0) {
+      matchesRef.current = keptMatches;
+      setMatches(keptMatches);
+      try {
+        localStorage.setItem(STORAGE_KEY_MATCHES, JSON.stringify(keptMatches));
+      } catch {}
+      const nextCurr = keptMatches.some((m) => m.id === currentMatchIdRef.current)
+        ? currentMatchIdRef.current
+        : keptMatches[0]?.id || '';
+      currentMatchIdRef.current = nextCurr;
+      setCurrentMatchId(nextCurr);
+      try {
+        localStorage.setItem(STORAGE_KEY_CURRENT_ID, nextCurr);
+      } catch {}
+    }
+
+    // Remove empty/removed or off-season empty league folders from tournaments
+    const activeById = new Map(mergedLeagueSchedules.map((lg) => [lg.id, lg]));
+    let removedFolderCount = 0;
+    setTournaments((prev) => {
+      const next = prev.filter((tf) => {
+        if (tf.id.startsWith('league-')) {
+          const lgId = tf.id.replace(/^league-/, '');
+          if (removedLeagueIdsSet.has(lgId)) {
+            removedFolderCount++;
+            return false;
+          }
+          const lgData = activeById.get(lgId);
+          if (lgData && lgData.liveCount + lgData.upcomingCount + lgData.finishedCount === 0 && (tf.teams || []).length === 0) {
+            removedFolderCount++;
+            return false;
+          }
+          return true;
+        }
+        const hasEvents = schedule.some((s) => s.tournamentId === tf.id || s.group === tf.name);
+        if (!hasEvents && (tf.teams || []).length === 0) {
+          removedFolderCount++;
+          return false;
+        }
+        return true;
+      });
+      return next;
+    });
+
+    toast.success(
+      lang === 'bn'
+        ? `🧹 পরিষ্কার সম্পন্ন: ${removedDemoCount}টি ডেমো ম্যাচ এবং ${removedFolderCount}টি অব্যবহৃত ফোল্ডার সরানো হয়েছে`
+        : `🧹 Cleaned up ${removedDemoCount} demo match(es) and ${removedFolderCount} unused folder(s)`
+    );
+  }, [lang, mergedLeagueSchedules, removedLeagueIdsSet, schedule]);
 
   const handleRemovePopularLeague = useCallback((leagueId: string) => {
     setRemovedLeagueIds((prev) => (prev.includes(leagueId) ? prev : [...prev, leagueId]));
@@ -12973,6 +13309,7 @@ export default function App() {
                   <span>Sofascore</span>
                 </button>
 
+                {!hiddenModules.betjili365 && (
                 <button
                   type="button"
                   onClick={() => navigateToSubPage('betjili365')}
@@ -12982,6 +13319,7 @@ export default function App() {
                   <span>🎰</span>
                   <span>Betjili365</span>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -12993,6 +13331,7 @@ export default function App() {
                   <span>Admin</span>
                 </button>
 
+                {!hiddenModules.news && (
                 <button
                   type="button"
                   onClick={() => {
@@ -13009,7 +13348,9 @@ export default function App() {
                   <Newspaper size={13} />
                   <span>{lang === 'bn' ? 'নিউজ' : 'News'}</span>
                 </button>
+                )}
 
+                {!hiddenModules.aiAssistant && (
                 <button
                   type="button"
                   onClick={() => setIsAiAssistantOpen(true)}
@@ -13018,6 +13359,7 @@ export default function App() {
                   <Bot size={14} />
                   <span>AI Assistant</span>
                 </button>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -13506,6 +13848,7 @@ export default function App() {
               <span>sofascore</span>
             </button>
 
+            {!hiddenModules.betjili365 && (
             <button
               type="button"
               onClick={() => navigateToSubPage('betjili365')}
@@ -13515,7 +13858,9 @@ export default function App() {
               <span>🎰</span>
               <span>betjili365</span>
             </button>
+            )}
 
+            {!hiddenModules.cricfy && (
             <button
               type="button"
               onClick={() => navigateToSubPage('cricfy')}
@@ -13525,6 +13870,7 @@ export default function App() {
               <span>📺</span>
               <span>cricfy tv</span>
             </button>
+            )}
 
             <button
               type="button"
@@ -13550,6 +13896,8 @@ export default function App() {
               <span>{lang === 'bn' ? 'স্কোরার' : 'Scorer'}</span>
             </button>
 
+            {!hiddenModules.betslip && (
+            <>
             <button
               type="button"
               onClick={() => setActiveMainTab('betslip')}
@@ -13581,6 +13929,8 @@ export default function App() {
               <Link2 size={11} />
               <span>{lang === 'bn' ? 'স্কোরার+স্লিপ' : 'Scorer+Slip'}</span>
             </button>
+            </>
+            )}
 
             <button
               type="button"
@@ -13596,7 +13946,7 @@ export default function App() {
               <span>{lang === 'bn' ? 'রান রেট' : 'Run Rate'}</span>
             </button>
 
-            {hasLiveMatch && (
+            {hasLiveMatch && !hiddenModules.dualView && (
               <>
                 <button
                   type="button"
@@ -13891,6 +14241,7 @@ export default function App() {
                 <span>⚽</span>
                 <span className="truncate">sofascore</span>
               </button>
+              {!hiddenModules.betjili365 && (
               <button
                 type="button"
                 onClick={() => { navigateToSubPage('betjili365'); setIsUnifiedMenuOpen(false); }}
@@ -13899,6 +14250,8 @@ export default function App() {
                 <span>🎰</span>
                 <span className="truncate">betjili365</span>
               </button>
+              )}
+              {!hiddenModules.cricfy && (
               <button
                 type="button"
                 onClick={() => { navigateToSubPage('cricfy'); setIsUnifiedMenuOpen(false); }}
@@ -13907,6 +14260,7 @@ export default function App() {
                 <span>📺</span>
                 <span className="truncate">cricfy tv</span>
               </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setIsAdminAppOpen(true); setIsUnifiedMenuOpen(false); }}
@@ -13975,6 +14329,7 @@ export default function App() {
                   </span>
                 )}
               </button>
+              {!hiddenModules.news && (
               <button
                 type="button"
                 onClick={() => { setSportsHubTab('all'); setIsGoogleSearchModalOpen(true); setIsUnifiedMenuOpen(false); }}
@@ -13983,6 +14338,7 @@ export default function App() {
                 <Newspaper size={13} className="text-sky-400 shrink-0" />
                 <span className="truncate">{lang === 'bn' ? 'নিউজ ও সার্চ' : 'News & Search'}</span>
               </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setIsGoogleDriveModalOpen(true); setIsUnifiedMenuOpen(false); }}
@@ -14006,6 +14362,14 @@ export default function App() {
               >
                 <Link2 size={13} className="text-indigo-400 shrink-0" />
                 <span className="truncate">{lang === 'bn' ? 'লিংকসমূহ' : 'Links'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setIsShowingCustomizeModal(true); setIsUnifiedMenuOpen(false); }}
+                className="p-2 rounded-xl bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-500/40 text-indigo-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal size={13} className="text-indigo-400 shrink-0" />
+                <span className="truncate">{lang === 'bn' ? 'হাইড ও ক্লিনআপ' : 'Customize & Clean'}</span>
               </button>
               <button
                 type="button"
@@ -18363,6 +18727,16 @@ export default function App() {
                     />
                     <label htmlFor="toggle-animations" className="text-xs font-bold uppercase text-slate-600 dark:text-slate-400">{t.showAnimations}</label>
                   </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsShowingCustomizeModal(true)}
+                    className="h-8 px-3 rounded-xl text-xs font-bold gap-1.5 border-indigo-200 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300 cursor-pointer"
+                  >
+                    <SlidersHorizontal size={13} />
+                    <span>{lang === 'bn' ? 'মডিউল হাইড ও ডেমো ক্লিনআপ' : 'Hide Modules & Cleanup'}</span>
+                  </Button>
                 </CardContent>
               </Card>
             </motion.div>
@@ -22021,8 +22395,8 @@ export default function App() {
                     <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{t.matchSchedule}</h3>
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                       {lang === 'bn'
-                        ? `১২টি অটো লিগ সিডিউল • ${schedule.length} কাস্টম`
-                        : `12 Auto Leagues • ${schedule.length} Custom`}
+                        ? `${activePopularLeagueCount}টি অটো লিগ ও আন্তর্জাতিক • ${schedule.length} কাস্টম`
+                        : `${activePopularLeagueCount} Auto Leagues & Intl • ${schedule.length} Custom`}
                     </p>
                   </div>
                 </div>
@@ -22051,7 +22425,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Mode Switch Tabs: Automatic 12 Popular Leagues vs Custom Schedule */}
+              {/* Mode Switch Tabs: Automatic Popular & International Leagues vs Custom Schedule */}
               <div className="px-5 sm:px-6 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -22085,7 +22459,7 @@ export default function App() {
                 {scheduleModalTab === 'auto' ? (
                   <PopularLeagueSchedulesPanel
                     lang={lang}
-                    leagues={leagueSchedules}
+                    leagues={mergedLeagueSchedules}
                     isLoading={isLeagueSchedulesLoading}
                     lastFetchedAt={leagueSchedulesLastFetchedAt}
                     onRefresh={() => refreshLeagueSchedules(true)}
@@ -22096,6 +22470,15 @@ export default function App() {
                     onRemoveLeague={handleRemovePopularLeague}
                     onRestoreLeague={handleRestorePopularLeague}
                     onRestoreAllLeagues={handleRestoreAllPopularLeagues}
+                    pinnedLeagueIds={pinnedLeagueIds}
+                    onTogglePinLeague={togglePinLeague}
+                    hideOffSeason={hideOffSeasonLeagues}
+                    onToggleHideOffSeason={() => setHideOffSeasonLeagues((p) => !p)}
+                    alertedFixtureIds={alertedFixtureIds}
+                    onToggleFixtureAlert={toggleFixtureAlert}
+                    onAddCustomLeague={handleAddCustomLeague}
+                    onDeleteCustomLeague={handleDeleteCustomLeague}
+                    onOpenCustomizeModal={() => setIsShowingCustomizeModal(true)}
                   />
                 ) : (
                 <>
@@ -22628,6 +23011,133 @@ export default function App() {
                 </div>
                 </>
                 )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Customize Modules & Cleanup Modal */}
+      <AnimatePresence>
+        {isShowingCustomizeModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm"
+            onClick={() => setIsShowingCustomizeModal(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.94, y: 16 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.94, y: 16 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl border border-indigo-500/25 max-h-[90vh] flex flex-col"
+            >
+              <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300">
+                    <SlidersHorizontal size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      {lang === 'bn' ? 'মডিউল হাইড ও ক্লিনআপ সেটিংস' : 'Hide Unused Modules & Cleanup'}
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lang === 'bn'
+                        ? 'অব্যবহৃত ট্যাব লুকান বা ডেমো ম্যাচ ও খালি ফোল্ডার পরিষ্কার করুন'
+                        : 'Hide optional tabs or clean demo matches & empty folders'}
+                    </p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => setIsShowingCustomizeModal(false)}>
+                  <X size={20} />
+                </Button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 custom-scrollbar">
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black uppercase text-slate-500 dark:text-slate-400 tracking-wider">
+                    {lang === 'bn' ? 'ট্যাব ও ফিচার দৃশ্যমানতা' : 'Tab & Feature Visibility'}
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {[
+                      { key: 'betslip' as const, labelBn: 'বেট স্লিপ (Bet Slip)', labelEn: 'Bet Slip' },
+                      { key: 'betjili365' as const, labelBn: 'Betjili365 ট্যাব', labelEn: 'Betjili365 Tab' },
+                      { key: 'cricfy' as const, labelBn: 'Cricfy TV ট্যাব', labelEn: 'Cricfy TV Tab' },
+                      { key: 'aiAssistant' as const, labelBn: 'AI অ্যাসিস্ট্যান্ট', labelEn: 'AI Assistant' },
+                      { key: 'news' as const, labelBn: 'নিউজ ও সার্চ', labelEn: 'News & Search' },
+                      { key: 'dualView' as const, labelBn: 'ডুয়াল ভিউ বাটন', labelEn: 'Dual View Controls' },
+                    ].map((item) => {
+                      const isHidden = Boolean(hiddenModules[item.key]);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => toggleHiddenModule(item.key)}
+                          className={cn(
+                            'p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer',
+                            isHidden
+                              ? 'bg-slate-100 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-500'
+                              : 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-700 text-slate-900 dark:text-white'
+                          )}
+                        >
+                          <span className="text-xs font-bold">
+                            {lang === 'bn' ? item.labelBn : item.labelEn}
+                          </span>
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-lg text-[10px] font-black',
+                              isHidden
+                                ? 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                : 'bg-emerald-600 text-white'
+                            )}
+                          >
+                            {isHidden ? (lang === 'bn' ? 'হাইড' : 'HIDDEN') : (lang === 'bn' ? 'চালু' : 'ON')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-800/50 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-black text-rose-800 dark:text-rose-200">
+                        {lang === 'bn' ? 'ডেমো ম্যাচ ও অব্যবহৃত ফোল্ডার পরিষ্কার' : 'Clean Demo Matches & Unused Folders'}
+                      </h4>
+                      <p className="text-[11px] text-rose-700/80 dark:text-rose-300/80">
+                        {lang === 'bn'
+                          ? 'টেস্ট/ডেমো ম্যাচ, বাদ দেওয়া লিগের খালি ফোল্ডার এক ক্লিকে সরান (আপনার আসল ম্যাচ সুরক্ষিত থাকবে)।'
+                          : 'Removes test/demo matches and empty/removed league folders while keeping your real & slip matches.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleCleanupDemoAndUnused}
+                      className="h-9 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 size={13} />
+                      <span>{lang === 'bn' ? '১ ক্লিকে পরিষ্কার করুন' : '1-Click Cleanup'}</span>
+                    </Button>
+                    {Object.values(hiddenModules).some(Boolean) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setHiddenModules({})}
+                        className="h-9 px-3 rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        <Eye size={13} className="mr-1" />
+                        <span>{lang === 'bn' ? 'সব মডিউল দেখান' : 'Show All Modules'}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
             </motion.div>
           </motion.div>
